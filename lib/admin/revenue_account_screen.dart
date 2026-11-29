@@ -59,6 +59,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
   bool _transactionsLoading = false;
   bool _ledgerLoading = false;
   bool _busy = false;
+  bool _refreshing = false;
   String? _error;
   String _service = '';
   String _status = '';
@@ -111,6 +112,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
     final int requestId = ++_summaryRequestId;
     setState(() {
       _loading = !refresh && _summary == null;
+      _refreshing = !_loading;
       _error = null;
     });
     try {
@@ -119,6 +121,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
       setState(() {
         _summary = result;
         _loading = false;
+        _refreshing = false;
       });
       if (_activeTab == 1) await _loadTransactions();
       if (_activeTab == 2) await _loadLedger();
@@ -126,6 +129,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
       if (!mounted || requestId != _summaryRequestId) return;
       setState(() {
         _loading = false;
+        _refreshing = false;
         _error = _errorText(error);
       });
     }
@@ -177,6 +181,9 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
   }
 
   Future<void> _applyFilters() async {
+    // Invalidate page requests immediately, not after the new summary arrives.
+    ++_transactionsRequestId;
+    ++_ledgerRequestId;
     setState(() {
       _page = 1;
       _transactionResult = null;
@@ -286,6 +293,9 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
                     child: CustomScrollView(
                       physics: const AlwaysScrollableScrollPhysics(),
                       slivers: <Widget>[
+                        if (_refreshing)
+                          const SliverToBoxAdapter(
+                              child: LinearProgressIndicator()),
                         SliverToBoxAdapter(child: _header(colors)),
                         SliverToBoxAdapter(child: _filterPanel(colors)),
                         if (_error != null)
@@ -431,12 +441,14 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
         child: Row(mainAxisSize: MainAxisSize.min, children: <Widget>[
           Icon(icon, size: 15, color: color),
           const SizedBox(width: 6),
-          Text(text,
-              style: TextStyle(
-                color: color,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-              )),
+          Flexible(
+            child: Text(text,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                )),
+          ),
         ]),
       );
 
@@ -489,6 +501,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
                   child: DropdownButtonFormField<String>(
                     value: _service,
                     isDense: true,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Service',
                       border: OutlineInputBorder(),
@@ -498,6 +511,18 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
                     items: const <DropdownMenuItem<String>>[
                       DropdownMenuItem(value: '', child: Text('All services')),
                       DropdownMenuItem(value: 'DATA', child: Text('Data')),
+                      DropdownMenuItem(value: 'MARKETPLACE', child: Text('Marketplace')),
+                      DropdownMenuItem(value: 'EXAM_PIN', child: Text('Exam PIN')),
+                      DropdownMenuItem(value: 'ID_VERIFICATION', child: Text('ID Verification')),
+                      DropdownMenuItem(value: 'DELIVERY', child: Text('Delivery')),
+                      DropdownMenuItem(value: 'INTERSTATE_LOGISTICS', child: Text('Interstate Logistics')),
+                      DropdownMenuItem(value: 'EDUPAY', child: Text('EduPay')),
+                      DropdownMenuItem(value: 'AMANA', child: Text('Amana')),
+                      DropdownMenuItem(value: 'PROTECTED_DEAL', child: Text('Protected Deal')),
+                      DropdownMenuItem(value: 'SOLAR_DEPOSIT', child: Text('Solar Deposit')),
+                      DropdownMenuItem(value: 'SOLAR_INSTALLMENT', child: Text('Solar Installment')),
+                      DropdownMenuItem(value: 'PHONE_FINANCING_DEPOSIT', child: Text('Phone Financing Deposit')),
+                      DropdownMenuItem(value: 'PHONE_FINANCING_INSTALLMENT', child: Text('Phone Financing Installment')),
                       DropdownMenuItem(
                           value: 'AIRTIME', child: Text('Airtime')),
                       DropdownMenuItem(
@@ -515,6 +540,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
                   child: DropdownButtonFormField<String>(
                     value: _status,
                     isDense: true,
+                    isExpanded: true,
                     decoration: const InputDecoration(
                       labelText: 'Transaction status',
                       border: OutlineInputBorder(),
@@ -619,6 +645,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
     final Map<String, dynamic> periods = _map(_summary?['periods']);
     final List<dynamic> services = _list(_summary?['services']);
     final List<dynamic> trend = _list(_summary?['trend']);
+    final Map<String, dynamic> breakdown = _map(_summary?['statusBreakdown']);
     final bool complete = totals['accountingComplete'] == true;
     final int uncosted = _integer(totals['uncostedTransactions']);
     final int unverified = _integer(totals['unverifiedTransactions']);
@@ -636,9 +663,16 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
         const SizedBox(height: 12),
         _kpiGrid(<_KpiData>[
           _KpiData(
-              'Gross revenue',
+              'Company revenue',
+              _revenueValue(totals['companyRevenue'],
+                  totals['companyRevenueComplete'] == true),
+              'Verified fees, margins and earned commissions',
+              Icons.account_balance_wallet_outlined,
+              const Color(0xff176b58)),
+          _KpiData(
+              'Successful customer sales',
               _money(totals['grossRevenue']),
-              'Confirmed customer sales',
+              'Customer principal is not company revenue',
               Icons.south_west,
               const Color(0xff176b58)),
           _KpiData(
@@ -655,24 +689,24 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
               'After verified provider cost',
               Icons.trending_up,
               const Color(0xff176b58)),
-          _KpiData('Today', _money(periods['today']),
-              'Nigeria calendar revenue', Icons.today, const Color(0xff8b6720)),
+          _KpiData('Today', _periodRevenue('today', periods),
+              'Company revenue · Nigeria calendar', Icons.today, const Color(0xff8b6720)),
           _KpiData(
               'Yesterday',
-              _money(periods['yesterday']),
-              'Nigeria calendar revenue',
+              _periodRevenue('yesterday', periods),
+              'Company revenue · Nigeria calendar',
               Icons.history,
               const Color(0xff685e8f)),
           _KpiData(
               'This week',
-              _money(periods['week']),
-              'Nigeria calendar revenue',
+              _periodRevenue('week', periods),
+              'Company revenue · Nigeria calendar',
               Icons.date_range,
               const Color(0xff396b89)),
           _KpiData(
               'This month',
-              _money(periods['month']),
-              'Nigeria calendar revenue',
+              _periodRevenue('month', periods),
+              'Company revenue · Nigeria calendar',
               Icons.calendar_month,
               const Color(0xff8a5d49)),
           _KpiData(
@@ -694,23 +728,35 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
               Icons.call_made,
               const Color(0xff8a5d49)),
           _KpiData(
-              'Successful transactions',
+              'Revenue-eligible transactions',
               _integer(totals['successfulTransactions']).toString(),
               '${_integer(totals['excludedTransactions'])} excluded from revenue',
               Icons.check_circle_outline,
               const Color(0xff176b58)),
+          _KpiData('Successful transactions',
+              _integer(breakdown['successful']).toString(),
+              'Source status; earnings still require evidence',
+              Icons.check_circle_outline, const Color(0xff176b58)),
+          _KpiData('Pending transactions',
+              _integer(breakdown['pending']).toString(),
+              'Not recognized as revenue', Icons.hourglass_empty,
+              const Color(0xff8b6720)),
+          _KpiData('Failed transactions',
+              _integer(breakdown['failed']).toString(),
+              'Not recognized as revenue', Icons.error_outline,
+              const Color(0xffa9423d)),
         ]),
         const SizedBox(height: 14),
         _chartPanel(
-          title: 'Revenue and verified profit',
+          title: 'Customer sales and verified profit',
           subtitle:
-              'Daily values from recorded transactions · profit is unavailable without cost evidence',
+              '${_text(_summary?['trendScope'], fallback: 'Monthly recorded transactions')} · profit requires cost evidence',
           child: _TrendChart(points: trend),
           height: 250,
         ),
         const SizedBox(height: 14),
         _chartPanel(
-          title: 'Service revenue',
+          title: 'Successful sales by service',
           subtitle: 'Customer payments by service · NAIRA',
           child: _ServiceBars(services: services),
           height: 235,
@@ -887,7 +933,8 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
                         color: Color(0xff7c8983), fontSize: 11)),
               ]),
         ),
-        Expanded(child: _numericCell('Revenue', _money(row['grossRevenue']))),
+        Expanded(child: _numericCell('Company revenue',
+            _revenueValue(row['companyRevenue'], row['companyRevenueComplete'] == true))),
         Expanded(
             child: _numericCell(
                 'Provider cost',
@@ -1002,7 +1049,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
               'Posted net profit · ${ledger['netProfit'] == null ? 'Unresolved' : _money(ledger['netProfit'])}',
               style: const TextStyle(
                   color: Color(0xff176b58), fontWeight: FontWeight.w800)),
-          Text('Gross revenue · ${_money(ledger['grossRevenue'])}',
+          Text('Posted customer sales · ${_money(ledger['grossRevenue'])}',
               style: const TextStyle(color: Color(0xff71807b), fontSize: 10)),
         ]),
       ]),
@@ -1049,6 +1096,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
                               DataColumn(label: Text('Transaction / customer')),
                               DataColumn(label: Text('Service')),
                               DataColumn(label: Text('Customer payment')),
+                              DataColumn(label: Text('Company revenue')),
                               DataColumn(label: Text('Provider cost')),
                               DataColumn(label: Text('Gross profit')),
                               DataColumn(label: Text('Fees')),
@@ -1063,7 +1111,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
                               final Map<String, dynamic> row = _map(value);
                               final String profit = _profit(
                                   row['netProfit'] ?? row['grossProfit'],
-                                  row['accountingStatus'] == 'COMPLETE');
+                                  row['accountingStatus'] == 'VERIFIED');
                               return DataRow(cells: <DataCell>[
                                 DataCell(SizedBox(
                                   width: 190,
@@ -1091,6 +1139,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
                                 DataCell(Text(
                                     _serviceName(_text(row['serviceType'])))),
                                 DataCell(Text(_money(row['customerPayment']))),
+                                DataCell(Text(_money(row['companyRevenue']))),
                                 DataCell(Text(row['providerCost'] == null
                                     ? 'Unresolved'
                                     : _money(row['providerCost']))),
@@ -1156,6 +1205,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
               _coverageItem('Provider', _text(row['provider'], fallback: '—')),
               _coverageItem('Service', _serviceName(_text(row['serviceType']))),
               _coverageItem('Customer payment', _money(row['customerPayment'])),
+              _coverageItem('Company revenue', _money(row['companyRevenue'])),
               _coverageItem(
                   'Provider cost',
                   row['providerCost'] == null
@@ -1412,6 +1462,14 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
   String _profit(dynamic value, bool complete) => value == null
       ? 'Unresolved'
       : '${complete ? '' : 'Known-cost '}${_money(value)}';
+
+  String _revenueValue(dynamic value, bool complete) => value == null
+      ? 'Unresolved'
+      : '${complete ? '' : 'Known subtotal '}${_money(value)}';
+
+  String _periodRevenue(String key, Map<String, dynamic> periods) =>
+      _revenueValue(periods[key],
+          _map(_map(_summary?['periodCoverage'])[key])['complete'] == true);
 
   String _serviceName(String value) => switch (value.toUpperCase()) {
         'DATA' => 'Data',

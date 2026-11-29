@@ -18,7 +18,7 @@ class _TrendChart extends StatelessWidget {
         return raw is num ? '₦${raw.toStringAsFixed(2)}' : 'unresolved';
       }
 
-      return '$date: revenue ${value('grossRevenue')}, provider costs ${value('providerCosts')}, known-cost profit ${value('netProfit')}';
+      return '$date: customer sales ${value('grossRevenue')}, provider costs ${value('providerCosts')}, known-cost profit ${value('netProfit')}';
     }).join('; ');
     return Column(children: <Widget>[
       const SizedBox(height: 8),
@@ -26,7 +26,7 @@ class _TrendChart extends StatelessWidget {
         child: Semantics(
           container: true,
           label:
-              'Daily financial trend, values in Nigerian naira. $chartDetail',
+              'Monthly financial trend, values in Nigerian naira. $chartDetail',
           child: CustomPaint(
             painter: _TrendPainter(points),
             child: const SizedBox.expand(),
@@ -38,7 +38,7 @@ class _TrendChart extends StatelessWidget {
         alignment: WrapAlignment.center,
         spacing: 16,
         children: <Widget>[
-          _LegendDot(color: Color(0xff176b58), label: 'Gross revenue'),
+          _LegendDot(color: Color(0xff176b58), label: 'Customer sales'),
           _LegendDot(color: Color(0xffd39039), label: 'Provider costs'),
           _LegendDot(color: Color(0xff3e7087), label: 'Known-cost profit'),
         ],
@@ -192,7 +192,7 @@ class _ServiceBars extends StatelessWidget {
     if (services.isEmpty) {
       return const _EmptyState(
           title: 'No service mix available',
-          message: 'No revenue was returned for the selected range.');
+          message: 'No successful customer sales were returned for the selected range.');
     }
     final List<Map<String, dynamic>> rows = services
         .whereType<Map>()

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -193,10 +194,11 @@ void main() {
         find.textContaining('have no verified invoice cost'), findsOneWidget);
     expect(find.text('Unresolved'), findsWidgets);
     expect(find.textContaining('Known-cost profit'), findsWidgets);
+    expect(find.text('Company revenue'), findsWidgets);
 
     await tester.tap(find.text('Transactions'));
     await tester.pumpAndSettle();
-    expect(find.text('Page 1 of 2 · 26 records'), findsOneWidget);
+    expect(find.text('Page 1 of 402 · 10026 records'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'Ada Okafor');
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
@@ -213,6 +215,48 @@ void main() {
     expect(find.textContaining('2026-08-01T12:00:00Z'), findsOneWidget);
     expect(find.text('Posted ledger profit is unresolved'), findsOneWidget);
   });
+
+  testWidgets('mobile report distinguishes company revenue and sales',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(
+        home: RevenueAccountScreen(api: _FakeRevenueApi())));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(find.text('Company revenue'), 300,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('Company revenue'), findsWidgets);
+    expect(find.text('Successful customer sales'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('filter changes discard stale page responses immediately',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final _DelayedRevenueApi api = _DelayedRevenueApi();
+    await tester.pumpWidget(MaterialApp(home: RevenueAccountScreen(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Transactions'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(find.byType(TextField), 'new-search');
+    await tester.pump(const Duration(milliseconds: 400));
+    api.oldPage.complete(<String, dynamic>{
+      'items': <dynamic>[<String, dynamic>{'reference': 'OLD-RESULT'}],
+      'page': 1, 'limit': 25, 'total': 1, 'pages': 1,
+    });
+    await tester.pump();
+    expect(find.text('OLD-RESULT'), findsNothing);
+    api.releaseSummary.complete(await _FakeRevenueApi().summary());
+    await tester.pumpAndSettle();
+    expect(api.lastTransactionFilters?['q'], 'new-search');
+    expect(find.text('OLD-RESULT'), findsNothing);
+  });
 }
 
 class _FakeRevenueApi extends RevenueAccountApi {
@@ -227,6 +271,8 @@ class _FakeRevenueApi extends RevenueAccountApi {
       <String, dynamic>{
         'totals': <String, dynamic>{
           'grossRevenue': 1200,
+          'companyRevenue': 800,
+          'companyRevenueComplete': false,
           'providerCosts': 400,
           'grossProfit': null,
           'fees': 10,
@@ -239,6 +285,9 @@ class _FakeRevenueApi extends RevenueAccountApi {
           'excludedTransactions': 1,
           'costedTransactions': 1,
           'accountingComplete': false,
+        },
+        'statusBreakdown': <String, dynamic>{
+          'successful': 2, 'pending': 6000, 'failed': 4024,
         },
         'periods': <String, dynamic>{
           'today': 400,
@@ -305,8 +354,8 @@ class _FakeRevenueApi extends RevenueAccountApi {
       ],
       'page': int.tryParse(filters['page'] ?? '1') ?? 1,
       'limit': 25,
-      'total': 26,
-      'pages': 2,
+      'total': 10026,
+      'pages': 402,
     };
   }
 
@@ -321,4 +370,18 @@ class _FakeRevenueApi extends RevenueAccountApi {
         'total': 0,
         'pages': 1
       };
+}
+
+class _DelayedRevenueApi extends _FakeRevenueApi {
+  final Completer<Map<String, dynamic>> oldPage = Completer<Map<String, dynamic>>();
+  final Completer<Map<String, dynamic>> releaseSummary = Completer<Map<String, dynamic>>();
+  int summaryCalls = 0;
+  @override
+  Future<Map<String, dynamic>> summary({
+    Map<String, String> filters = const <String, String>{},
+  }) => ++summaryCalls == 2 ? releaseSummary.future : super.summary(filters: filters);
+  @override
+  Future<Map<String, dynamic>> transactions({
+    Map<String, String> filters = const <String, String>{},
+  }) => filters['q'] == null ? oldPage.future : super.transactions(filters: filters);
 }

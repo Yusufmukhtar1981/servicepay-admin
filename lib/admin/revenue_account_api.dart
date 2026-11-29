@@ -103,7 +103,7 @@ class RevenueAccountApi {
         'Accept': '*/*',
         'Authorization': 'Bearer $token',
       },
-    ).timeout(requestTimeout);
+    ).timeout(const Duration(minutes: 3));
     if (response.statusCode < 200 || response.statusCode >= 300) {
       _throwResponse(response.statusCode, _jsonBody(response.body));
     }

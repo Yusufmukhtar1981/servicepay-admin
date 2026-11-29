@@ -6,13 +6,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'admin_api_configuration.dart';
 import 'admin_marketplace_operations_screens.dart';
+import 'marketplace_review/product_image_gallery.dart';
+import 'marketplace_review/product_review_api.dart';
+import 'marketplace_review/product_review_screen.dart';
 
 class AdminMarketplaceScreen extends StatefulWidget {
   const AdminMarketplaceScreen({
     super.key,
     this.requireReason = false,
+    this.reviewApi,
   });
   final bool requireReason;
+
+  /// Optional seam for tests; production uses the default HTTP client.
+  final ProductReviewApi? reviewApi;
 
   @override
   State<AdminMarketplaceScreen> createState() => _AdminMarketplaceScreenState();
@@ -22,7 +29,6 @@ class _AdminMarketplaceScreenState extends State<AdminMarketplaceScreen> {
   static const String baseUrl = AdminApiConfiguration.baseUrl;
 
   bool loading = true;
-  bool actionLoading = false;
 
   String selectedStatus = 'PENDING';
   String searchText = '';
@@ -153,18 +159,6 @@ class _AdminMarketplaceScreenState extends State<AdminMarketplaceScreen> {
     }
   }
 
-  String? _extractMessage(dynamic body) {
-    if (body is Map) {
-      final value = body['message'] ?? body['error'] ?? body['detail'];
-
-      if (value != null) {
-        return value.toString();
-      }
-    }
-
-    return null;
-  }
-
   String _productId(Map<String, dynamic> product) {
     return (product['_id'] ?? product['id'] ?? '').toString();
   }
@@ -214,146 +208,24 @@ class _AdminMarketplaceScreenState extends State<AdminMarketplaceScreen> {
         .toString();
   }
 
-  Future<void> _performAction(
-    Map<String, dynamic> product,
-    String action,
-  ) async {
+  /// Decisions are never made from a list row: the reviewer always inspects
+  /// a freshly fetched product first.
+  Future<void> _openReview(Map<String, dynamic> product) async {
     final id = _productId(product);
-
     if (id.isEmpty) {
-      _showMessage(
-        'Marketplace product ID is missing.',
-        isError: true,
-      );
+      _showMessage('Marketplace product ID is missing.', isError: true);
       return;
     }
-
-    final reason = await _confirmAction(
-      action,
-      _title(product),
-      required: widget.requireReason,
-    );
-
-    if (reason == null) {
-      return;
-    }
-
-    setState(() {
-      actionLoading = true;
-    });
-
-    try {
-      final token = await _token();
-
-      final uri = Uri.parse(
-        '$baseUrl/admin/marketplace/products/$id/$action',
-      );
-
-      final response = await http.patch(
-        uri,
-        headers: _headers(token),
-        body: jsonEncode({
-          'expectedStatus': _status(product),
-          if (reason.isNotEmpty) 'reason': reason,
-        }),
-      );
-
-      dynamic body;
-
-      try {
-        body = jsonDecode(response.body);
-      } catch (_) {
-        body = null;
-      }
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        _showMessage(
-          _extractMessage(body) ?? 'Marketplace product updated successfully.',
-        );
-
-        await _loadProducts();
-      } else {
-        _showMessage(
-          _extractMessage(body) ?? 'Unable to update Marketplace product.',
-          isError: true,
-        );
-      }
-    } catch (_) {
-      _showMessage(
-        'Unable to complete Marketplace action.',
-        isError: true,
-      );
-    } finally {
-      if (mounted) {
-        setState(() {
-          actionLoading = false;
-        });
-      }
-    }
-  }
-
-  Future<String?> _confirmAction(String action, String title,
-      {required bool required}) async {
-    final label = switch (action) {
-      'approve' => 'Approve',
-      'reject' => 'Reject',
-      'suspend' => 'Suspend',
-      _ => 'Update',
-    };
-
-    final reasonController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('$label Product'),
-        content: Form(
-          key: formKey,
-          child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Are you sure you want to $label "$title"?'),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: reasonController,
-                  minLines: 2,
-                  maxLines: 4,
-                  maxLength: 500,
-                  decoration: InputDecoration(
-                    labelText:
-                        required ? 'Reason (required)' : 'Reason (optional)',
-                    border: const OutlineInputBorder(),
-                  ),
-                  validator: (value) {
-                    final length = value?.trim().length ?? 0;
-                    if (required && length < 10) {
-                      return 'Enter at least 10 characters.';
-                    }
-                    if (length > 500) return 'Use no more than 500 characters.';
-                    return null;
-                  },
-                ),
-              ]),
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => AdminProductReviewScreen(
+          productId: id,
+          requireReason: widget.requireReason,
+          api: widget.reviewApi,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (formKey.currentState!.validate()) {
-                Navigator.pop(context, reasonController.text.trim());
-              }
-            },
-            child: Text(label),
-          ),
-        ],
       ),
     );
-    reasonController.dispose();
-    return result;
+    if (changed == true && mounted) await _loadProducts();
   }
 
   void _showMessage(
@@ -577,6 +449,7 @@ class _AdminMarketplaceScreenState extends State<AdminMarketplaceScreen> {
   ) {
     final status = _status(product);
     final color = _statusColor(status);
+    final images = collectReviewImages(product);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 14),
@@ -597,16 +470,22 @@ class _AdminMarketplaceScreenState extends State<AdminMarketplaceScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Container(
-                  width: 48,
-                  height: 48,
+                  width: 56,
+                  height: 56,
+                  clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
                     color: const Color(0xFFEAF6F0),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: const Icon(
-                    Icons.storefront_rounded,
-                    color: Color(0xFF08783E),
-                  ),
+                  child: images.isEmpty
+                      ? const Icon(
+                          Icons.hide_image_outlined,
+                          color: Color(0xFF08783E),
+                        )
+                      : ReviewNetworkImage(
+                          url: cloudinaryPreviewUrl(images.first.url, 160),
+                          compact: true,
+                        ),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -677,49 +556,22 @@ class _AdminMarketplaceScreenState extends State<AdminMarketplaceScreen> {
             const SizedBox(height: 18),
             const Divider(height: 1),
             const SizedBox(height: 14),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
+            Row(
               children: [
-                if (status != 'ACTIVE')
-                  FilledButton.icon(
-                    onPressed: actionLoading
-                        ? null
-                        : () => _performAction(
-                              product,
-                              'approve',
-                            ),
-                    icon: const Icon(
-                      Icons.check_circle_outline,
-                    ),
-                    label: const Text('Approve'),
+                Expanded(
+                  child: Text(
+                    images.isEmpty
+                        ? 'No photos submitted'
+                        : '${images.length} photo${images.length == 1 ? '' : 's'}',
+                    style: const TextStyle(color: Color(0xFF667085)),
                   ),
-                if (status != 'REJECTED')
-                  OutlinedButton.icon(
-                    onPressed: actionLoading
-                        ? null
-                        : () => _performAction(
-                              product,
-                              'reject',
-                            ),
-                    icon: const Icon(
-                      Icons.cancel_outlined,
-                    ),
-                    label: const Text('Reject'),
-                  ),
-                if (status != 'SUSPENDED')
-                  OutlinedButton.icon(
-                    onPressed: actionLoading
-                        ? null
-                        : () => _performAction(
-                              product,
-                              'suspend',
-                            ),
-                    icon: const Icon(
-                      Icons.pause_circle_outline,
-                    ),
-                    label: const Text('Suspend'),
-                  ),
+                ),
+                FilledButton.icon(
+                  key: ValueKey('inspect-${_productId(product)}'),
+                  onPressed: () => _openReview(product),
+                  icon: const Icon(Icons.manage_search_rounded),
+                  label: const Text('Inspect and review'),
+                ),
               ],
             ),
           ],

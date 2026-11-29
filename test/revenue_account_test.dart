@@ -257,6 +257,27 @@ void main() {
     expect(api.lastTransactionFilters?['q'], 'new-search');
     expect(find.text('OLD-RESULT'), findsNothing);
   });
+
+  testWidgets('failed filter refresh stops invalidated page loading',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1200, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final _DelayedRevenueApi api = _DelayedRevenueApi();
+    await tester.pumpWidget(MaterialApp(home: RevenueAccountScreen(api: api)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Transactions'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.enterText(find.byType(TextField), 'new-search');
+    await tester.pump(const Duration(milliseconds: 400));
+    api.releaseSummary.completeError(Exception('Isolated network failure'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.textContaining('Check your connection and retry'), findsOneWidget);
+    api.oldPage.complete(<String, dynamic>{'items': <dynamic>[]});
+    await tester.pumpAndSettle();
+  });
 }
 
 class _FakeRevenueApi extends RevenueAccountApi {

@@ -131,6 +131,8 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
         _loading = false;
         _refreshing = false;
         _error = _errorText(error);
+        _transactionsLoading = false;
+        _ledgerLoading = false;
       });
     }
   }

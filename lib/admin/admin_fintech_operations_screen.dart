@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'securewave_deposits_screen.dart';
 
 class AdminFintechOperationsScreen extends StatefulWidget {
   const AdminFintechOperationsScreen({required this.module, super.key});
@@ -630,6 +631,15 @@ class _AdminFintechOperationsScreenState
                 Expanded(child: _summaryCard('Security', 'Protected', Icons.admin_panel_settings_outlined)),
             ]),
             const SizedBox(height: 16),
+            if (widget.module == 'Virtual Accounts') ...[
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const SecurewaveDepositsScreen())),
+                icon: const Icon(Icons.account_balance_wallet_outlined),
+                label: const Text('View deposits and recover confirmed funding'),
+              ),
+              const SizedBox(height: 16),
+            ],
             TextField(
               controller: _search,
               onSubmitted: (_) => _load(),

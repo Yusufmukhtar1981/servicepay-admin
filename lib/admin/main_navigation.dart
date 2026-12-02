@@ -72,6 +72,7 @@ import 'admin_executive_dashboard_screen.dart';
 import 'staff_control_centre_scoped.dart';
 import 'business_network/business_network_screen.dart';
 import 'enterprise_devices/enterprise_devices_screen.dart';
+import 'office_live/office_live_screen.dart';
 
 const Set<String> fullAccessAdminRoles = <String>{
   'HEAD_OFFICE',
@@ -314,6 +315,19 @@ bool canAccessCustomerWithdrawalsNavigation({
       access.has(AdminPermissions.withdrawalsView);
 }
 
+/// Office Live uses the standard Head Office revenue-report authorization:
+/// global Head Office with dashboard.view and transactions.view.
+@visibleForTesting
+bool canAccessOfficeLiveNavigation({
+  required String role,
+  required Set<String> permissions,
+}) {
+  final AdminAccess access = AdminAccess(role: role, permissions: permissions);
+  return AdminAccess.normalizeRole(role) == 'HEAD_OFFICE' &&
+      access.has('dashboard.view') &&
+      access.has(AdminPermissions.transactionsView);
+}
+
 @visibleForTesting
 bool canAccessCustomerLeaderboardNavigation({
   required String role,
@@ -340,6 +354,12 @@ class AdminMainNavigation extends StatefulWidget {
     final String staffRole = AdminAccess.normalizeRole(access.role);
     if (staffRole == 'CUSTOMER_SUPPORT' || staffRole == 'SUPPORT_MANAGER') {
       return <String>['Customer support desk', 'Support / Tickets'];
+    }
+    if (canAccessOfficeLiveNavigation(
+      role: access.role,
+      permissions: access.permissions,
+    )) {
+      labels.add('Office Live Display');
     }
     if (access.isHeadOffice ||
         access.permissions.contains(AdminPermissions.operationsWorkspaceView)) {
@@ -629,6 +649,18 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         icon: Icons.dashboard_outlined,
         activeIcon: Icons.dashboard_rounded,
         label: 'Dashboard',
+      );
+    }
+
+    if (canAccessOfficeLiveNavigation(
+      role: adminRole,
+      permissions: permissions,
+    )) {
+      addNavigationPage(
+        page: const OfficeLiveLauncher(),
+        icon: Icons.tv_outlined,
+        activeIcon: Icons.tv_rounded,
+        label: 'Office Live Display',
       );
     }
 

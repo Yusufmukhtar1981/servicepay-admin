@@ -16,6 +16,7 @@ import 'staff_management_screen.dart';
 import 'executive_control_screen.dart';
 import 'business_network/business_network_screen.dart';
 import 'admin_marketplace_management_screen.dart';
+import 'office_live/office_live_screen.dart';
 
 void main() {
   runApp(const ServicepayAdminApp());
@@ -32,7 +33,10 @@ class ServicepayAdminApp extends StatelessWidget {
       theme: AdminTheme.light(),
       darkTheme: AdminTheme.dark(),
       themeMode: ThemeMode.system,
-      home: kIsWeb &&
+      home: kIsWeb && isOfficeLivePath(Uri.base.path)
+          // Office display reloads with only its scoped token: no admin gate.
+          ? const OfficeLiveEntry()
+          : kIsWeb &&
               (Uri.base.path.startsWith('/school') ||
                   Uri.base.queryParameters['entry'] == 'school')
           ? const SchoolSessionGate()
@@ -48,6 +52,8 @@ class ServicepayAdminApp extends StatelessWidget {
         '/executive-control': (_) => const AdminSessionGate(
               fallback: ExecutiveControlRoute(),
             ),
+        officeLiveRouteName: (_) => const OfficeLiveEntry(),
+        '$officeLiveRouteName/': (_) => const OfficeLiveEntry(),
         '/school': (_) => const SchoolSessionGate(),
         '/edupay': (_) => const AdminSessionGate(
               fallback: _EduPayRouteGate(),

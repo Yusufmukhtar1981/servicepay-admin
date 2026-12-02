@@ -10,9 +10,10 @@ import 'admin_permissions.dart';
 import 'admin_change_password_screen.dart';
 
 class AdminLoginScreen extends StatefulWidget {
-  const AdminLoginScreen({super.key, this.client});
+  const AdminLoginScreen({super.key, this.client, this.afterSignIn});
 
   final http.Client? client;
+  final WidgetBuilder? afterSignIn;
 
   @override
   State<AdminLoginScreen> createState() => _AdminLoginScreenState();
@@ -407,12 +408,12 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                   onRelogin: () {
                     Navigator.of(context).pushAndRemoveUntil(
                       MaterialPageRoute<void>(
-                          builder: (_) => const AdminLoginScreen()),
+                          builder: (_) => AdminLoginScreen(afterSignIn: widget.afterSignIn)),
                       (Route<dynamic> route) => false,
                     );
                   },
                 )
-              : const AdminMainNavigation(),
+              : widget.afterSignIn?.call(context) ?? const AdminMainNavigation(),
         ),
         (Route<dynamic> route) => false,
       );

@@ -238,6 +238,31 @@ class OfficeLiveAlert {
   final String severity, title, detail;
 }
 
+class OfficeLiveCommissionQueue {
+  OfficeLiveCommissionQueue(Map<String, dynamic> j)
+      : available = j['available'] == true,
+        status = _str(j['status']),
+        pending = _int(j['pending']),
+        processing = _int(j['processing']),
+        completed = _int(j['completed']),
+        failed = _int(j['failed']),
+        reversalPending = _int(j['reversalPending']),
+        companyVerificationPending = j['companyVerificationPending'] is num
+            ? _int(j['companyVerificationPending'])
+            : null,
+        lastProcessedAt = _date(j['lastProcessedAt']),
+        windowStart = _date(j['windowStart']),
+        errorCodes = _list(j['recentErrors'])
+            .map((j) => '${_str(j['code'])} (${_int(j['count'])})')
+            .toList();
+  final bool available;
+  final String status;
+  final int pending, processing, completed, failed, reversalPending;
+  final int? companyVerificationPending;
+  final DateTime? lastProcessedAt, windowStart;
+  final List<String> errorCodes;
+}
+
 class OfficeLiveSnapshot {
   OfficeLiveSnapshot._(Map<String, dynamic> d)
       : asOf = _date(d['asOf']),
@@ -264,6 +289,7 @@ class OfficeLiveSnapshot {
         staff = _list(d['staff']).map(OfficeLiveStaff.new).toList(),
         recent = _list(d['recent']).map(OfficeLiveRecentGroup.new).toList(),
         health = OfficeLiveHealth(_map(d['health'])),
+        commissionQueue = OfficeLiveCommissionQueue(_map(d['commissionQueue'])),
         alerts = _list(d['alerts']).map(OfficeLiveAlert.new).toList();
 
   /// Parses the envelope `{success:true,data:{...}}`. Throws [FormatException]
@@ -291,6 +317,7 @@ class OfficeLiveSnapshot {
   final List<OfficeLiveStaff> staff;
   final List<OfficeLiveRecentGroup> recent;
   final OfficeLiveHealth health;
+  final OfficeLiveCommissionQueue commissionQueue;
   final List<OfficeLiveAlert> alerts;
 }
 

@@ -26,6 +26,19 @@ Map<String, dynamic> envelope({bool empty = false}) => <String, dynamic>{
         'asOf': '2025-03-04T09:15:00Z',
         'timezone': 'Africa/Lagos',
         'refreshAfterSeconds': 25,
+        'commissionQueue': <String, dynamic>{
+          'available': true,
+          'status': 'WAITING',
+          'pending': 3,
+          'processing': 1,
+          'completed': 45,
+          'failed': 0,
+          'reversalPending': 0,
+          'companyVerificationPending': 2,
+          'windowStart': '2025-03-01T00:00:00Z',
+          'lastProcessedAt': '2025-03-04T09:14:00Z',
+          'recentErrors': <dynamic>[],
+        },
         'coverage': <String, dynamic>{
           'start': '2025-03-03T23:00:00Z',
           'end': '2025-03-04T09:15:00Z',
@@ -183,6 +196,23 @@ void main() {
   });
 
   group('API', () {
+    test(
+        'commission monitoring parses jobs without treating them as paid money',
+        () {
+      final OfficeLiveCommissionQueue q =
+          OfficeLiveSnapshot.fromEnvelope(envelope()).commissionQueue;
+      expect(q.available, isTrue);
+      expect(q.pending, 3);
+      expect(q.processing, 1);
+      expect(q.completed, 45);
+      expect(q.failed, 0);
+      expect(q.companyVerificationPending, 2);
+      expect(q.windowStart, isNotNull);
+      final Map<String, dynamic> older = envelope();
+      (older['data'] as Map<String, dynamic>).remove('commissionQueue');
+      expect(OfficeLiveSnapshot.fromEnvelope(older).commissionQueue.available,
+          isFalse);
+    });
     test(
         'unknown target progress stays unavailable and provider configuration is not connectivity',
         () {

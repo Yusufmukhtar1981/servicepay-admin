@@ -1150,6 +1150,34 @@ class _Dashboard extends StatelessWidget {
                 ? null
                 : '${h.databaseQueryMs!.toStringAsFixed(0)} ms snapshot'),
         const Divider(color: OL.line, height: 16),
+        Builder(builder: (_) {
+          final OfficeLiveCommissionQueue q = snap.commissionQueue;
+          return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                row(
+                    'Commission jobs',
+                    q.available ? humanize(q.status) : 'UNAVAILABLE',
+                    q.failed > 0 || q.reversalPending > 0 ? OL.red : OL.slate,
+                    null),
+                if (q.available) ...<Widget>[
+                  Text(
+                      'Pending ${fmtInt(q.pending)} · Processing ${fmtInt(q.processing)}\n'
+                      'Completed ${fmtInt(q.completed)} · Failed / blocked ${fmtInt(q.failed)}\n'
+                      'Pending reversals ${fmtInt(q.reversalPending)}',
+                      style: olText(13)),
+                  Text(
+                      'Company verification holds: ${q.companyVerificationPending == null ? 'unavailable' : fmtInt(q.companyVerificationPending!)}\n'
+                      'Last processed: ${fmtWatTime(q.lastProcessedAt)}\n'
+                      'Reporting from ${q.windowStart == null ? 'unavailable' : fmtWatDate(q.windowStart!)}. Job completion is not payment or withdrawal proof.',
+                      style: olText(11, color: OL.muted)),
+                  if (q.errorCodes.isNotEmpty)
+                    Text(q.errorCodes.join('\n'),
+                        style: olText(11, color: OL.red)),
+                ],
+              ]);
+        }),
+        const Divider(color: OL.line, height: 16),
         if (h.providers.isEmpty)
           const OLEmpty('No provider activity was reported.')
         else

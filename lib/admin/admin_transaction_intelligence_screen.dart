@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import 'admin_data_accounting_review_screen.dart';
 import 'admin_transaction_intelligence_api.dart';
 import 'admin_transaction_intelligence_models.dart';
 
@@ -157,6 +158,15 @@ class _AdminTransactionIntelligenceScreenState
         foregroundColor: Colors.white,
         title: const _TitleBlock(),
         actions: <Widget>[
+          IconButton(
+            tooltip: 'Data accounting review',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AdminDataAccountingReviewScreen(),
+              ),
+            ),
+            icon: const Icon(Icons.fact_check_outlined),
+          ),
           IconButton(
             tooltip: 'Refresh intelligence',
             onPressed: _loading ? null : _loadWorkspace,

@@ -7,6 +7,7 @@ import 'marketing_manager_panels.dart';
 import 'marketing_manager_records.dart';
 import 'marketing_manager_shared.dart';
 import 'marketing_performance_screen.dart';
+import 'marketing_poster_designer.dart';
 
 /// Navigation is not an access grant; the backend enforces admin-only access
 /// on every /manager request.
@@ -330,9 +331,12 @@ class _MarketingHubScreenState extends State<MarketingHubScreen> {
       'content' => records('content', 'Content Studio',
           'Articles and copy. Save, edit, then submit for independent review.',
           category: 'content'),
-      'poster' => records('content', 'Poster Designer',
-          'Edit headline, body and CTA. Open a saved poster to export a branded SVG layout. No AI images are generated.',
-          category: 'poster', label: 'New poster'),
+      'poster' => MarketingPosterDesigner(
+          key: ValueKey('poster-designer-$_generation'),
+          api: _api,
+          actorId: actor,
+          onAuthFailure: _authFailure,
+          onChanged: _load),
       'video' => records('content', 'Video Studio',
           'Scripts and production briefs for a human crew. No video is rendered.',
           category: 'video', label: 'New brief'),

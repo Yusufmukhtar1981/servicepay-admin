@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'marketing_api.dart';
 import 'marketing_manager_shared.dart';
 import 'marketing_poster_export.dart';
+import 'marketing_poster_model.dart';
+import 'marketing_poster_record_preview.dart';
 
 /// Native preview of a poster draft. Text only: no generated imagery.
 class MmPosterPreview extends StatelessWidget {
@@ -321,7 +323,17 @@ class _MarketingRecordsModuleState extends State<MarketingRecordsModule> {
                             color: MmColors.muted, fontSize: 12)),
                   ]),
                   const SizedBox(height: 12),
-                  if (data['category'] == 'poster') ...[
+                  if (data['category'] == 'poster' &&
+                      PosterDesign.isDesigned(record)) ...[
+                    MarketingPosterRecordPreview(
+                        api: widget.api,
+                        record: record,
+                        onAuthFailure: () {
+                          Navigator.pop(ctx);
+                          _authFailed();
+                        }),
+                    const SizedBox(height: 12),
+                  ] else if (data['category'] == 'poster') ...[
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 300),
                       child: MmPosterPreview(
@@ -390,7 +402,9 @@ class _MarketingRecordsModuleState extends State<MarketingRecordsModule> {
           ),
         ),
         actions: [
-          if (data['category'] == 'poster')
+          // The legacy SVG layout cannot represent designer templates, so it
+          // is offered only for posters saved before the designer existed.
+          if (data['category'] == 'poster' && !PosterDesign.isDesigned(record))
             OutlinedButton.icon(
               icon: const Icon(Icons.download_outlined),
               label: const Text('Export SVG layout'),

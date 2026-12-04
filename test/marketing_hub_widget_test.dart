@@ -21,6 +21,43 @@ class FakeMarketingApi extends MarketingApi {
   int recordsCalls = 0;
   bool closed = false;
 
+  @override
+  Future<Map<String, dynamic>> schema() async => {
+        'permissions': ['marketing.view'],
+        'limits': {},
+        'kinds': {},
+      };
+
+  @override
+  Future<Map<String, dynamic>> overview(Map<String, String> query) async => {};
+
+  @override
+  Future<Map<String, dynamic>> records(String kind,
+          {int page = 1,
+          int limit = 20,
+          String search = '',
+          String status = '',
+          Map<String, String> filters = const {}}) async =>
+      {'items': [], 'total': 0};
+
+  @override
+  Future<Map<String, dynamic>> activity({int page = 1, int limit = 30}) async =>
+      {'items': [], 'total': 0};
+
+  @override
+  Future<Map<String, dynamic>> performanceContext() async =>
+      {'headOffice': true, 'manager': true, 'superAdmin': false};
+
+  @override
+  Future<Map<String, dynamic>> performanceDepartment(
+          {String period = 'MONTHLY',
+          String? from,
+          String? to,
+          int page = 1,
+          int limit = 20,
+          String search = ''}) async =>
+      {};
+
   Map<String, dynamic> get workspace => {
         'actorId': 'admin-1',
         'modules': [],
@@ -126,6 +163,37 @@ Future<void> _open(WidgetTester tester, String label) async {
 }
 
 void main() {
+  for (final width in [320.0, 1440.0]) {
+    testWidgets('every marketing destination opens at ${width.toInt()}px',
+        (tester) async {
+      tester.view.physicalSize = Size(width, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final api = FakeMarketingApi();
+      await _pump(tester, api);
+      final originalErrorHandler = FlutterError.onError;
+      addTearDown(() => FlutterError.onError = originalErrorHandler);
+      final layoutFailures = <String>[];
+      FlutterError.onError = (details) {
+        FlutterError.dumpErrorToConsole(details, forceReport: true);
+        originalErrorHandler?.call(details);
+      };
+      for (final module in marketingHubModules) {
+        await _open(tester, module.$2);
+        if (tester.takeException() != null) {
+          layoutFailures.add(module.$2);
+        }
+      }
+      FlutterError.onError = originalErrorHandler;
+      expect(layoutFailures, isEmpty);
+      expect(api.generateKeys, isEmpty);
+      expect(api.created, isEmpty);
+      // Dispose the performance refresh timer before leaving the test.
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   test('destination is limited to Head Office administrators', () {
     final labels = AdminMainNavigation.visibleDestinationLabels(
       const AdminAccess(role: 'HEAD_OFFICE', permissions: <String>{}),

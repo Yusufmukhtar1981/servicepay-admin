@@ -1,7 +1,9 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import 'marketing_api.dart';
 import 'marketing_manager_shared.dart';
+import 'marketing_poster_export.dart';
 
 /// Native preview of a poster draft. Text only: no generated imagery.
 class MmPosterPreview extends StatelessWidget {
@@ -335,6 +337,32 @@ class _MarketingRecordsModuleState extends State<MarketingRecordsModule> {
           ),
         ),
         actions: [
+          if (data['category'] == 'poster')
+            OutlinedButton.icon(
+              icon: const Icon(Icons.download_outlined),
+              label: const Text('Export SVG layout'),
+              onPressed: () async {
+                try {
+                  await FilePicker.platform.saveFile(
+                    dialogTitle: 'Save ServicePay poster layout',
+                    fileName: 'servicepay-poster.svg',
+                    type: FileType.custom,
+                    allowedExtensions: ['svg'],
+                    bytes: marketingPosterSvg(
+                      headline: mmText(data['headline']),
+                      body: mmText(record['description']),
+                      cta: mmText(data['cta']),
+                      approved: {'APPROVED', 'PUBLISHED'}.contains(status),
+                    ),
+                  );
+                } catch (_) {
+                  if (!mounted || !ctx.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content: Text(
+                          'Poster export could not be saved. Please try again.')));
+                }
+              },
+            ),
           TextButton(
               onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
           if (editable)

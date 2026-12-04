@@ -6,6 +6,7 @@ import 'marketing_department_screen.dart';
 import 'marketing_manager_panels.dart';
 import 'marketing_manager_records.dart';
 import 'marketing_manager_shared.dart';
+import 'marketing_performance_screen.dart';
 
 /// Navigation is not an access grant; the backend enforces admin-only access
 /// on every /manager request.
@@ -24,6 +25,7 @@ const marketingHubModules = <(String, String, IconData)>[
   ('referrals', 'Referral Marketing', Icons.share_outlined),
   ('calendar', 'Marketing Calendar', Icons.calendar_month_outlined),
   ('analytics', 'Analytics', Icons.insights_outlined),
+  ('performance', 'Performance & Reports', Icons.assessment_outlined),
   ('approvals', 'Approval Center', Icons.fact_check_outlined),
   ('settings', 'Settings', Icons.tune_outlined),
   ('audit', 'Audit Trail', Icons.history_outlined),
@@ -329,7 +331,7 @@ class _MarketingHubScreenState extends State<MarketingHubScreen> {
           'Articles and copy. Save, edit, then submit for independent review.',
           category: 'content'),
       'poster' => records('content', 'Poster Designer',
-          'Edit headline, body and CTA with a live layout preview. No images are generated.',
+          'Edit headline, body and CTA. Open a saved poster to export a branded SVG layout. No AI images are generated.',
           category: 'poster', label: 'New poster'),
       'video' => records('content', 'Video Studio',
           'Scripts and production briefs for a human crew. No video is rendered.',
@@ -367,6 +369,10 @@ class _MarketingHubScreenState extends State<MarketingHubScreen> {
           onSaved: _afterWrite),
       'campaigns' => department('campaign'),
       'analytics' => department('overview'),
+      'performance' => MarketingPerformanceScreen(
+          key: const ValueKey('marketing-performance'),
+          api: _api,
+          initialView: 'department'),
       'audit' => department('audit'),
       _ => MarketingOverviewPanel(workspace: ws, onOpen: _select),
     };

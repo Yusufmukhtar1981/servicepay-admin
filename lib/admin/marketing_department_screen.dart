@@ -1295,13 +1295,21 @@ class _MarketingDepartmentScreenState extends State<MarketingDepartmentScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Icon(icon, size: 17, color: const Color(0xff34725c)),
-            const Spacer(),
-            Text(tag.toUpperCase(),
-                style: const TextStyle(
-                    fontSize: 9,
-                    color: Color(0xff85978c),
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: .6))
+            const SizedBox(width: 6),
+            Expanded(
+              child: Tooltip(
+                message: tag.toUpperCase(),
+                child: Text(tag.toUpperCase(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(
+                        fontSize: 9,
+                        color: Color(0xff85978c),
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: .6)),
+              ),
+            )
           ]),
           const Spacer(),
           Text(value == null ? 'Unavailable' : '$value',
@@ -1495,10 +1503,11 @@ class _MarketingDepartmentScreenState extends State<MarketingDepartmentScreen> {
         Container(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
             child: Row(children: [
-              Text('$_total records · Page $_page',
-                  style:
-                      const TextStyle(color: Color(0xff708176), fontSize: 12)),
-              const Spacer(),
+              Expanded(
+                child: Text('$_total records · Page $_page',
+                    style: const TextStyle(
+                        color: Color(0xff708176), fontSize: 12)),
+              ),
               IconButton(
                   onPressed: _page <= 1
                       ? null

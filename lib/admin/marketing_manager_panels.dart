@@ -103,7 +103,7 @@ class MarketingOverviewPanel extends StatelessWidget {
               const SizedBox(height: 8),
               Wrap(spacing: 8, runSpacing: 6, children: [
                 MmStatus(
-                    ai['configured'] == true ? 'CONNECTED' : 'NOT_CONNECTED'),
+                    ai['configured'] == true ? 'CONFIGURED' : 'NOT_CONNECTED'),
                 MmStatus(ai['enabled'] == true ? 'APPROVED' : 'DISABLED'),
                 Text(
                     '${mmInt(ai['usedToday'])} of ${mmInt(ai['dailyLimit'])} used today',
@@ -111,6 +111,11 @@ class MarketingOverviewPanel extends StatelessWidget {
                         const TextStyle(color: MmColors.muted, fontSize: 12)),
               ]),
             ]),
+          ),
+          const SizedBox(height: 14),
+          const MmPanel(
+            child: Text(
+                'Initial budget planning range: ₦100,000–₦300,000. This is not an approved budget or permission to spend. Campaign proposals require human approval; no advertising funds or customer wallets are connected.'),
           ),
           const SizedBox(height: 14),
           MarketingIntegrationsPanel(workspace: workspace),
@@ -159,6 +164,20 @@ class MarketingIntegrationsPanel extends StatelessWidget {
         const SizedBox(height: 4),
         const Text('Reported by the server. Nothing here posts or spends.',
             style: TextStyle(color: MmColors.muted, fontSize: 12)),
+        const ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          title: Text('Official integration setup'),
+          children: [
+            Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text(
+                  'Facebook / Instagram: an authorized Meta business account, approved app permissions and server-side OAuth integration are required. Never enter social passwords here.\n\n'
+                  'WhatsApp: an approved WhatsApp Business API sender and server-side integration are required. Record consent before outreach, and respect opt-outs. This workspace does not send messages.\n\n'
+                  'Video: no rendering service is connected. Video Studio stores scripts and production briefs only.\n\n'
+                  'Connections and credentials must be configured separately by an authorized administrator. Human approval is required before publication, messaging or advertising spend.'),
+            ),
+          ],
+        ),
         const SizedBox(height: 8),
         if (items.isEmpty)
           const Text('No connections reported.',
@@ -227,10 +246,10 @@ class _MarketingGeneratePanelState extends State<MarketingGeneratePanel> {
     if (ai['configured'] != true) {
       return 'The AI provider is not configured on the server. Drafts can still be written by hand in Content Studio.';
     }
-    if (ai['enabled'] != true) return 'AI drafting is disabled by the server.';
     if (mmInt(ai['dailyLimit']) <= 0) {
-      return 'The daily AI limit is 0. Change it in Settings to enable drafting.';
+      return 'AI drafting is disabled because the daily limit is 0. Separate owner approval is required before changing this limit or making a live provider request. Manual drafts remain available in Content Studio.';
     }
+    if (ai['enabled'] != true) return 'AI drafting is disabled by the server.';
     if (facts.isEmpty) {
       return 'Add approved product facts in Settings before generating.';
     }

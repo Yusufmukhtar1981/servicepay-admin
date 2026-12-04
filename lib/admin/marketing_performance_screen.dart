@@ -1026,9 +1026,10 @@ class _MarketingPerformanceScreenState extends State<MarketingPerformanceScreen>
       );
 
   Widget _pager(int total) => Row(children: [
-        Text('$total records · Page $_page',
-            style: const TextStyle(fontSize: 11, color: Color(0xff748279))),
-        const Spacer(),
+        Expanded(
+          child: Text('$total records · Page $_page',
+              style: const TextStyle(fontSize: 11, color: Color(0xff748279))),
+        ),
         IconButton(
             onPressed: _page <= 1
                 ? null

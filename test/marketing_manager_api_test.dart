@@ -67,6 +67,40 @@ void main() {
     api.close();
   });
 
+  test(
+      'owner override uses the existing authenticated session and separate endpoint once',
+      () async {
+    var calls = 0;
+    final api = MarketingApi(client: MockClient((r) async {
+      calls++;
+      expect(r.method, 'POST');
+      expect(r.url.path,
+          endsWith('/manager/records/content/fixture-id/owner-override'));
+      expect(r.headers['Authorization'], 'Bearer isolated-admin-session');
+      expect(jsonDecode(r.body), {
+        'revision': 2,
+        'reason': 'Sole available administrator.',
+        'confirmed': true,
+        'noIndependentReviewer': true,
+      });
+      return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {'status': 'APPROVED'}
+          }),
+          200);
+    }));
+    final result = await api.managerOwnerOverride('fixture-id', {
+      'revision': 2,
+      'reason': 'Sole available administrator.',
+      'confirmed': true,
+      'noIndependentReviewer': true,
+    });
+    expect(result['status'], 'APPROVED');
+    expect(calls, 1);
+    api.close();
+  });
+
   test('session expiry is typed and missing sessions do not dispatch',
       () async {
     var calls = 0;

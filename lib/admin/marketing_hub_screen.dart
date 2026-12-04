@@ -360,6 +360,8 @@ class _MarketingHubScreenState extends State<MarketingHubScreen> {
           key: ValueKey('approvals-$_generation'),
           api: _api,
           actorId: actor,
+          canOwnerOverride:
+              mmMap(ws['capabilities'])['ownerOverrideApproval'] == true,
           onAuthFailure: _authFailure),
       'settings' => MarketingSettingsPanel(
           key: ValueKey('settings-${mmInt(mmMap(ws['settings'])['revision'])}'),

@@ -577,9 +577,11 @@ class MarketingApprovalCenter extends StatefulWidget {
       {super.key,
       required this.api,
       required this.actorId,
+      this.canOwnerOverride = false,
       required this.onAuthFailure});
   final MarketingApi api;
   final String actorId;
+  final bool canOwnerOverride;
   final VoidCallback onAuthFailure;
   @override
   State<MarketingApprovalCenter> createState() =>
@@ -609,6 +611,7 @@ class _MarketingApprovalCenterState extends State<MarketingApprovalCenter> {
             status: 'SUBMITTED',
             allowCreate: false,
             actorId: widget.actorId,
+            canOwnerOverride: widget.canOwnerOverride,
             onAuthFailure: widget.onAuthFailure,
             title: 'Approval Center',
             subtitle:

@@ -105,6 +105,7 @@ class MarketingRecordsModule extends StatefulWidget {
     this.allowCreate = true,
     this.calendar = false,
     this.createLabel = 'New draft',
+    this.canOwnerOverride = false,
   });
   final MarketingApi api;
   final String kind;
@@ -118,6 +119,7 @@ class MarketingRecordsModule extends StatefulWidget {
   final bool allowCreate;
   final bool calendar;
   final String createLabel;
+  final bool canOwnerOverride;
 
   @override
   State<MarketingRecordsModule> createState() => _MarketingRecordsModuleState();
@@ -251,10 +253,52 @@ class _MarketingRecordsModuleState extends State<MarketingRecordsModule> {
     }
   }
 
+  Future<void> _ownerOverride(Map<String, dynamic> record) async {
+    var auth = false;
+    final done = await showDialog<bool>(
+      context: context,
+      builder: (_) => _ActionDialog(
+        title: 'Owner Override Approval',
+        revision: mmInt(record['revision']),
+        next: 'OWNER_OVERRIDE',
+        onSubmit: (reason) async {
+          try {
+            await widget.api.managerOwnerOverride(mmId(record), {
+              'revision': mmInt(record['revision']),
+              'reason': reason,
+              'confirmed': true,
+              'noIndependentReviewer': true,
+            });
+          } catch (e) {
+            if (mmIsAuthFailure(e)) auth = true;
+            rethrow;
+          }
+        },
+      ),
+    );
+    if (!mounted) return;
+    if (auth) return _authFailed();
+    if (done == true) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+          content:
+              Text('Owner Override Approved. Content remains unpublished.')));
+      _load();
+      widget.onChanged?.call();
+    }
+  }
+
   void _openDetail(Map<String, dynamic> record) {
     final data = mmMap(record['data']);
     final status = mmText(record['status']).toUpperCase();
     final next = mmNextStatuses(widget.kind, record, widget.actorId);
+    final override = widget.canOwnerOverride &&
+        widget.kind == 'content' &&
+        status == 'SUBMITTED' &&
+        widget.actorId.isNotEmpty &&
+        mmCreator(record) == widget.actorId &&
+        data['archivedAt'] == null &&
+        data['ownerOverride'] == null;
+    final overrideDetails = mmMap(data['ownerOverride']);
     final editable = widget.kind == 'lead' ||
         {'DRAFT', 'REJECTED', 'APPROVED'}.contains(status);
     showDialog<void>(
@@ -330,6 +374,15 @@ class _MarketingRecordsModuleState extends State<MarketingRecordsModule> {
                       next.isEmpty)
                     const MmNotice(
                         'Publishing is recorded only after a person publishes externally. Edit this record to add the published URL and time, then log it as published.'),
+                  if (overrideDetails.isNotEmpty) ...[
+                    const Text('Owner Override Approved',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    Text('Owner: ${mmText(overrideDetails['actorId'])}'),
+                    Text('Approved: ${mmDate(overrideDetails['timestamp'])}'),
+                    Text(
+                        'Submitted revision: ${mmInt(overrideDetails['submittedRevision'])}'),
+                    Text('Reason: ${mmText(overrideDetails['reason'])}'),
+                  ],
                   if (status == 'SUBMITTED' && next.isEmpty)
                     const MmNotice(
                         'Review requires an administrator who did not create or contribute to this record.'),
@@ -365,6 +418,13 @@ class _MarketingRecordsModuleState extends State<MarketingRecordsModule> {
             ),
           TextButton(
               onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          if (override)
+            OutlinedButton(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _ownerOverride(record);
+                },
+                child: const Text('Owner Override Approval')),
           if (editable)
             OutlinedButton(
                 onPressed: () {
@@ -482,6 +542,11 @@ class _MarketingRecordsModuleState extends State<MarketingRecordsModule> {
                               fontWeight: FontWeight.w800,
                               color: MmColors.ink,
                               fontSize: 15)),
+                      if (mmMap(data['ownerOverride']).isNotEmpty)
+                        const Text('Owner Override Approved',
+                            style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: MmColors.forest)),
                       if (mmText(data['headline']).isNotEmpty)
                         Text(mmText(data['headline']),
                             maxLines: 1,
@@ -554,6 +619,8 @@ class _ActionDialogState extends State<_ActionDialog> {
   final _reason = TextEditingController();
   bool _busy = false;
   String? _error;
+  bool _confirmed = false;
+  bool get _ownerOverride => widget.next == 'OWNER_OVERRIDE';
 
   @override
   void dispose() {
@@ -562,6 +629,10 @@ class _ActionDialogState extends State<_ActionDialog> {
   }
 
   Future<void> _go() async {
+    if (_ownerOverride && !_confirmed) {
+      setState(() => _error = 'Confirm the owner override before approval.');
+      return;
+    }
     if (_reason.text.trim().length < 3) {
       setState(() => _error = 'Add a short reason for the audit record.');
       return;
@@ -586,12 +657,26 @@ class _ActionDialogState extends State<_ActionDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
         title: Text(widget.title),
-        content: SizedBox(
+        content: SingleChildScrollView(
+            child: SizedBox(
           width: double.maxFinite,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Text('Acting on revision ${widget.revision}.',
                 style: const TextStyle(color: MmColors.muted)),
             const SizedBox(height: 10),
+            if (_ownerOverride) ...[
+              const Text(
+                  'Approve your own submitted content only when no independent administrator is available. This does not publish content or authorize spending.'),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                    'I confirm no independent administrator is available and approve this revision as owner.'),
+                value: _confirmed,
+                onChanged: _busy
+                    ? null
+                    : (value) => setState(() => _confirmed = value == true),
+              ),
+            ],
             TextField(
               controller: _reason,
               maxLines: 3,
@@ -603,7 +688,7 @@ class _ActionDialogState extends State<_ActionDialog> {
               MmNotice(_error!, error: true),
             ],
           ]),
-        ),
+        )),
         actions: [
           TextButton(
               onPressed: _busy ? null : () => Navigator.pop(context, false),

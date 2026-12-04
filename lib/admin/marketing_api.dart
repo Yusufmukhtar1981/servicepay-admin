@@ -209,6 +209,12 @@ class MarketingApi {
           'manager/records/${Uri.encodeComponent(kind)}/${Uri.encodeComponent(id)}/action',
           payload: payload);
 
+  Future<Map<String, dynamic>> managerOwnerOverride(
+          String id, Map<String, dynamic> payload) =>
+      _json('POST',
+          'manager/records/content/${Uri.encodeComponent(id)}/owner-override',
+          payload: payload);
+
   /// Bounded AI call; server may take up to 65s. Never retried automatically.
   Future<Map<String, dynamic>> managerGenerate(
     Map<String, dynamic> payload, {

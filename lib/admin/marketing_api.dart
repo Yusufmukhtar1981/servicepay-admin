@@ -6,6 +6,15 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'admin_api_configuration.dart';
 
+class MarketingApiException implements Exception {
+  const MarketingApiException(this.statusCode, this.message);
+  final int statusCode;
+  final String message;
+  bool get isAuthFailure => statusCode == 401 || statusCode == 403;
+  @override
+  String toString() => 'Exception: $statusCode: $message';
+}
+
 class MarketingApi {
   MarketingApi({http.Client? client})
       : _client = client ?? http.Client(),
@@ -166,12 +175,60 @@ class MarketingApi {
     return response;
   }
 
+  // Native AI Marketing Manager workspace (Head Office admins only).
+  Future<Map<String, dynamic>> managerWorkspace() =>
+      _json('GET', 'manager/workspace');
+  Future<Map<String, dynamic>> managerRecords(
+    String kind, {
+    String category = '',
+    String status = '',
+    int page = 1,
+    int limit = 20,
+  }) =>
+      _json('GET', 'manager/records/${Uri.encodeComponent(kind)}', query: {
+        if (category.isNotEmpty) 'category': category,
+        if (status.isNotEmpty) 'status': status,
+        'page': '$page',
+        'limit': '$limit',
+      });
+  Future<Map<String, dynamic>> managerCreateRecord(
+    String kind,
+    Map<String, dynamic> payload, {
+    required String idempotencyKey,
+  }) =>
+      _json('POST', 'manager/records/${Uri.encodeComponent(kind)}',
+          payload: payload, idempotencyKey: idempotencyKey);
+  Future<Map<String, dynamic>> managerUpdateRecord(
+          String kind, String id, Map<String, dynamic> payload) =>
+      _json('PATCH',
+          'manager/records/${Uri.encodeComponent(kind)}/${Uri.encodeComponent(id)}',
+          payload: payload);
+  Future<Map<String, dynamic>> managerAction(
+          String kind, String id, Map<String, dynamic> payload) =>
+      _json('POST',
+          'manager/records/${Uri.encodeComponent(kind)}/${Uri.encodeComponent(id)}/action',
+          payload: payload);
+
+  /// Bounded AI call; server may take up to 65s. Never retried automatically.
+  Future<Map<String, dynamic>> managerGenerate(
+    Map<String, dynamic> payload, {
+    required String idempotencyKey,
+  }) =>
+      _json('POST', 'manager/generate',
+          payload: payload,
+          idempotencyKey: idempotencyKey,
+          timeout: const Duration(seconds: 90));
+  Future<Map<String, dynamic>> managerUpdateSettings(
+          Map<String, dynamic> payload) =>
+      _json('PATCH', 'manager/settings', payload: payload);
+
   Future<Map<String, dynamic>> _json(
     String method,
     String path, {
     Map<String, String>? query,
     Map<String, dynamic>? payload,
     String? idempotencyKey,
+    Duration timeout = const Duration(seconds: 30),
   }) async {
     final uri = Uri.parse('$baseUrl/$path').replace(queryParameters: query);
     final headers = await _headers();
@@ -181,13 +238,11 @@ class MarketingApi {
     final response = switch (method) {
       'POST' => await _client
           .post(uri, headers: headers, body: encoded)
-          .timeout(const Duration(seconds: 30)),
+          .timeout(timeout),
       'PATCH' => await _client
           .patch(uri, headers: headers, body: encoded)
-          .timeout(const Duration(seconds: 30)),
-      _ => await _client
-          .get(uri, headers: headers)
-          .timeout(const Duration(seconds: 30)),
+          .timeout(timeout),
+      _ => await _client.get(uri, headers: headers).timeout(timeout),
     };
     return _decode(response);
   }
@@ -217,9 +272,8 @@ class MarketingApi {
     if (response.statusCode < 200 ||
         response.statusCode >= 300 ||
         body['success'] != true) {
-      throw Exception(
-        '${response.statusCode}: ${(body['message'] ?? 'Marketing request failed.').toString()}',
-      );
+      throw MarketingApiException(response.statusCode,
+          (body['message'] ?? 'Marketing request failed.').toString());
     }
     final data = body['data'];
     return data is Map

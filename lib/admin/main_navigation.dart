@@ -56,6 +56,7 @@ import 'admin_organizations_screen.dart';
 import 'admin_permissions.dart';
 import 'marketing_department_screen.dart';
 import 'marketing_management_screen.dart';
+import 'marketing_hub_screen.dart';
 import 'admin_roles_permissions_screen.dart';
 import 'admin_privacy_requests_screen.dart';
 import 'svp_management_screen.dart';
@@ -407,6 +408,7 @@ class AdminMainNavigation extends StatefulWidget {
     }
     if (access.isHeadOffice) {
       labels.add('Marketing Management');
+      labels.add('Marketing & AI Manager');
     }
     if (access.has(AdminPermissions.logisticsView)) {
       labels.add('Interstate Logistics');
@@ -718,6 +720,12 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         icon: Icons.query_stats_outlined,
         activeIcon: Icons.query_stats_rounded,
         label: 'Marketing Management',
+      );
+      addNavigationPage(
+        page: MarketingHubScreen(role: adminRole),
+        icon: Icons.campaign_outlined,
+        activeIcon: Icons.campaign_rounded,
+        label: 'Marketing & AI Manager',
       );
     }
 

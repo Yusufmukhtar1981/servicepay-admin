@@ -14,8 +14,10 @@ class MarketingDepartmentScreen extends StatefulWidget {
     required this.permissions,
     required this.isHeadOffice,
     this.api,
+    this.initialSection = 'overview',
   });
   final Set<String> permissions;
+  final String initialSection;
   final bool isHeadOffice;
   final MarketingApi? api;
 
@@ -623,6 +625,7 @@ class _MarketingDepartmentScreenState extends State<MarketingDepartmentScreen> {
   @override
   void initState() {
     super.initState();
+    _section = widget.initialSection;
     SharedPreferences.getInstance().then((prefs) {
       if (mounted) {
         setState(() => _currentUserId = prefs.getString('user_id') ??

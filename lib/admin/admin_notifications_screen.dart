@@ -1,394 +1,641 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
+import 'admin_push_api.dart';
+
+const _green = Color(0xFF0E8A4A);
+const _greenDark = Color(0xFF0A5C33);
+const _surface = Color(0xFFF3F7F4);
+const _ink = Color(0xFF15261C);
+const _muted = Color(0xFF5E6E64);
+
+const kPushTitleMax = 160;
+const kPushMessageMax = 2000;
+
+/// Head Office push notification composer and campaign history.
 class AdminNotificationsScreen extends StatefulWidget {
-  const AdminNotificationsScreen({super.key});
+  const AdminNotificationsScreen({super.key, this.api});
+
+  final AdminPushApi? api;
 
   @override
   State<AdminNotificationsScreen> createState() =>
       _AdminNotificationsScreenState();
 }
 
-class _AdminNotificationsScreenState
-    extends State<AdminNotificationsScreen> {
-  static const String baseUrl = 'https://api.servicepay.ng/api';
+class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
+  late final AdminPushApi api = widget.api ?? AdminPushApi();
 
-  final formKey = GlobalKey<FormState>();
+  final titleCtrl = TextEditingController();
+  final messageCtrl = TextEditingController();
+  final customerSearchCtrl = TextEditingController();
+  final historySearchCtrl = TextEditingController();
 
-  final userIdController = TextEditingController();
-  final titleController = TextEditingController();
-  final messageController = TextEditingController();
+  // Capabilities
+  bool capsLoading = true;
+  String? capsError;
+  bool deliveryEnabled = false;
+  bool canSend = false;
+  bool canView = false;
 
-  bool sendToAllUsers = true;
-  bool isSending = false;
+  // Compose
+  String audienceKind = 'ALL_CUSTOMERS';
+  final Map<String, Map<String, dynamic>> selected = {};
+  List<Map<String, dynamic>> customers = [];
+  bool customersLoading = false;
+  String? customersError;
+  int? previewCount;
+  bool previewLoading = false;
+  String? composeError;
+  String? composeNotice;
 
-  String selectedType = 'GENERAL';
+  // Submission
+  String? idempotencyKey;
+  String? keyFingerprint;
+  bool submitting = false;
+  bool ambiguous = false;
 
-  final List<String> notificationTypes = [
-    'GENERAL',
-    'DELIVERY',
-    'TRANSFER',
-    'WALLET',
-    'AIRTIME',
-    'DATA',
-    'CABLE',
-    'ELECTRICITY',
-    'EXAM_PIN',
-    'ID_VERIFICATION',
-  ];
+  // History
+  List<Map<String, dynamic>> campaigns = [];
+  bool historyLoading = false;
+  String? historyError;
+  int historyPage = 1;
+  int historyTotal = 0;
+  static const historyLimit = 20;
+
+  bool get locked => submitting || ambiguous;
+
+  @override
+  void initState() {
+    super.initState();
+    titleCtrl.addListener(_onContentChanged);
+    messageCtrl.addListener(_onContentChanged);
+    _loadCapabilities();
+  }
 
   @override
   void dispose() {
-    userIdController.dispose();
-    titleController.dispose();
-    messageController.dispose();
+    titleCtrl.dispose();
+    messageCtrl.dispose();
+    customerSearchCtrl.dispose();
+    historySearchCtrl.dispose();
+    if (widget.api == null) api.close();
     super.dispose();
   }
 
-  Future<String?> getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('auth_token');
-  }
-
-  Map<String, dynamic> decodeResponse(String responseBody) {
-    try {
-      final decoded = jsonDecode(responseBody);
-
-      if (decoded is Map<String, dynamic>) {
-        return decoded;
-      }
-
-      if (decoded is Map) {
-        return Map<String, dynamic>.from(decoded);
-      }
-
-      return {
-        'success': false,
-        'message': 'Invalid server response.',
+  Map<String, dynamic> get audience => {
+        'kind': audienceKind,
+        if (audienceKind == 'SELECTED_CUSTOMERS')
+          'userIds': selected.keys.toList()..sort(),
       };
-    } catch (_) {
-      return {
-        'success': false,
-        'message': 'Invalid server response.',
-      };
+
+  String get fingerprint =>
+      '${titleCtrl.text.trim()}\u0000${messageCtrl.text.trim()}\u0000$audience';
+
+  void _onContentChanged() {
+    // A pending ambiguous request keeps its key; fields are read-only then.
+    if (ambiguous || submitting) return;
+    if (idempotencyKey != null && keyFingerprint != fingerprint) {
+      idempotencyKey = null;
+      keyFingerprint = null;
+    }
+    if (previewCount != null || composeError != null) {
+      setState(() {
+        previewCount = null;
+        composeError = null;
+      });
+    } else {
+      setState(() {});
     }
   }
 
-  Future<void> sendNotification() async {
-    if (isSending) return;
+  Future<void> _loadCapabilities() async {
+    setState(() {
+      capsLoading = true;
+      capsError = null;
+    });
+    try {
+      final c = await api.capabilities();
+      if (!mounted) return;
+      setState(() {
+        deliveryEnabled = c['deliveryEnabled'] == true;
+        canSend = c['canSend'] == true;
+        canView = c['canView'] == true;
+        capsLoading = false;
+      });
+      if (canView) _loadHistory();
+    } on AdminPushException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        capsLoading = false;
+        canSend = false;
+        canView = false;
+        capsError = e.statusCode == 403
+            ? 'Your account does not have access to push notifications.'
+            : e.message;
+      });
+    }
+  }
 
-    if (!(formKey.currentState?.validate() ?? false)) {
+  Future<void> _searchCustomers() async {
+    setState(() {
+      customersLoading = true;
+      customersError = null;
+    });
+    try {
+      final r = await api.customers(search: customerSearchCtrl.text);
+      if (!mounted) return;
+      setState(() {
+        customers = ((r['customers'] as List?) ?? [])
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList();
+        customersLoading = false;
+      });
+    } on AdminPushException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        customersLoading = false;
+        customersError = e.message;
+      });
+    }
+  }
+
+  void _setAudience(String kind) {
+    if (locked) return;
+    setState(() => audienceKind = kind);
+    _onContentChanged();
+    if (kind == 'SELECTED_CUSTOMERS' && customers.isEmpty) _searchCustomers();
+  }
+
+  void _toggleCustomer(Map<String, dynamic> c, bool on) {
+    if (locked) return;
+    final id = c['id'].toString();
+    setState(() {
+      if (on) {
+        selected[id] = c;
+      } else {
+        selected.remove(id);
+      }
+    });
+    _onContentChanged();
+  }
+
+  String? _validate() {
+    final t = titleCtrl.text.trim();
+    final m = messageCtrl.text.trim();
+    if (t.isEmpty) return 'Title is required.';
+    if (t.length > kPushTitleMax) {
+      return 'Title must be $kPushTitleMax characters or fewer.';
+    }
+    if (m.isEmpty) return 'Message is required.';
+    if (m.length > kPushMessageMax) {
+      return 'Message must be $kPushMessageMax characters or fewer.';
+    }
+    if (audienceKind == 'SELECTED_CUSTOMERS' && selected.isEmpty) {
+      return 'Select at least one customer.';
+    }
+    return null;
+  }
+
+  Future<void> _preview() async {
+    final err = _validate();
+    if (err != null) {
+      setState(() => composeError = err);
       return;
     }
-
-    FocusScope.of(context).unfocus();
-
+    final requestedFingerprint = fingerprint;
     setState(() {
-      isSending = true;
+      previewLoading = true;
+      composeError = null;
+      composeNotice = null;
     });
-
     try {
-      final token = await getToken();
-
-      if (token == null || token.isEmpty) {
-        if (!mounted) return;
-
-        setState(() {
-          isSending = false;
-        });
-
-        showMessage(
-          'Your login session has expired. Please log in again.',
-          isError: true,
-        );
-        return;
-      }
-
-      final Uri endpoint;
-
-      final Map<String, dynamic> requestBody = {
-        'title': titleController.text.trim(),
-        'message': messageController.text.trim(),
-        'type': selectedType,
-        'referenceType': selectedType,
-      };
-
-      if (sendToAllUsers) {
-        endpoint = Uri.parse(
-          '$baseUrl/notifications/broadcast',
-        );
-      } else {
-        endpoint = Uri.parse(
-          '$baseUrl/notifications/send',
-        );
-
-        requestBody['userId'] = userIdController.text.trim();
-      }
-
-      final response = await http
-          .post(
-            endpoint,
-            headers: {
-              'Authorization': 'Bearer $token',
-              'Content-Type': 'application/json',
-            },
-            body: jsonEncode(requestBody),
-          )
-          .timeout(const Duration(seconds: 30));
-
-      final data = decodeResponse(response.body);
-
+      final r = await api.preview(audience);
       if (!mounted) return;
-
       setState(() {
-        isSending = false;
+        previewCount = requestedFingerprint == fingerprint
+            ? (r['count'] as num?)?.toInt() ?? 0
+            : null;
+        if (requestedFingerprint != fingerprint) {
+          composeError = 'The draft changed. Preview the updated audience again.';
+        }
+        previewLoading = false;
       });
-
-      if ((response.statusCode == 200 ||
-              response.statusCode == 201) &&
-          data['success'] == true) {
-        final recipientCount = data['recipientCount'];
-
-        final successMessage = sendToAllUsers &&
-                recipientCount != null
-            ? 'Notification sent to $recipientCount users.'
-            : data['message']?.toString() ??
-                'Notification sent successfully.';
-
-        showMessage(successMessage);
-
-        clearForm();
-      } else {
-        showMessage(
-          data['message']?.toString() ??
-              'Unable to send notification.',
-          isError: true,
-        );
-      }
-    } catch (_) {
+    } on AdminPushException catch (e) {
       if (!mounted) return;
-
       setState(() {
-        isSending = false;
+        previewLoading = false;
+        composeError = e.message;
       });
-
-      showMessage(
-        'Unable to connect to the server.',
-        isError: true,
-      );
     }
   }
 
-  void clearForm() {
-    titleController.clear();
-    messageController.clear();
-    userIdController.clear();
-
-    setState(() {
-      selectedType = 'GENERAL';
-    });
+  Future<void> _confirmAndSubmit() async {
+    if (previewCount == null || !canSend || !deliveryEnabled) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirm push campaign'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'This will queue a push notification for $previewCount '
+                'customer${previewCount == 1 ? '' : 's'} '
+                '(${_audienceLabel(audienceKind)}).',
+              ),
+              const SizedBox(height: 14),
+              _NotificationPreview(
+                  title: titleCtrl.text.trim(),
+                  message: messageCtrl.text.trim()),
+              const SizedBox(height: 12),
+              const Text(
+                'Queued means accepted for processing, not delivered to devices.',
+                style: TextStyle(fontSize: 12, color: _muted),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'For privacy, the Android lock screen shows a generic ServicePay '
+                'update. This title and message are visible inside the signed-in app.',
+                style: TextStyle(fontSize: 12, color: _muted),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+            key: const Key('push-confirm-send'),
+            style: FilledButton.styleFrom(backgroundColor: _green),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirm and queue'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await _submit();
   }
 
-  void showMessage(
-    String message, {
-    bool isError = false,
-  }) {
-    if (!mounted) return;
+  Future<void> _submit() async {
+    if (submitting) return;
+    idempotencyKey ??= AdminPushApi.newIdempotencyKey();
+    keyFingerprint ??= fingerprint;
+    setState(() {
+      submitting = true;
+      composeError = null;
+      composeNotice = null;
+    });
+    try {
+      final r = await api.createCampaign(
+        title: titleCtrl.text.trim(),
+        message: messageCtrl.text.trim(),
+        audience: audience,
+        idempotencyKey: idempotencyKey!,
+      );
+      if (!mounted) return;
+      final c = Map<String, dynamic>.from((r['campaign'] as Map?) ?? {});
+      final dup = r['duplicate'] == true;
+      idempotencyKey = null;
+      keyFingerprint = null;
+      setState(() {
+        submitting = false;
+        ambiguous = false;
+        previewCount = null;
+        selected.clear();
+        audienceKind = 'ALL_CUSTOMERS';
+        composeNotice = dup
+            ? 'This request was already recorded. Campaign status: ${c['status'] ?? 'PENDING'}.'
+            : 'Campaign queued for ${c['recipientCount'] ?? 0} recipients. '
+                'Status: ${c['status'] ?? 'PENDING'}. Delivery is not confirmed.';
+      });
+      titleCtrl.clear();
+      messageCtrl.clear();
+      historyPage = 1;
+      _loadHistory();
+    } on AdminPushException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        submitting = false;
+        ambiguous = e.ambiguous;
+        composeError = e.ambiguous
+            ? '${e.message} Retry sends the identical request with the same '
+                'key, so it cannot create a duplicate campaign.'
+            : e.message;
+      });
+    }
+  }
 
-    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+  Future<void> _loadHistory() async {
+    setState(() {
+      historyLoading = true;
+      historyError = null;
+    });
+    try {
+      final r = await api.campaigns(
+          search: historySearchCtrl.text, page: historyPage, limit: historyLimit);
+      if (!mounted) return;
+      setState(() {
+        campaigns = ((r['campaigns'] as List?) ?? [])
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList();
+        historyTotal = (r['total'] as num?)?.toInt() ?? campaigns.length;
+        historyLoading = false;
+      });
+    } on AdminPushException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        historyLoading = false;
+        historyError = e.message;
+      });
+    }
+  }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor:
-            isError ? Colors.red : Colors.green,
-        behavior: SnackBarBehavior.floating,
-      ),
+  Future<void> _openDetail(String id) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _CampaignDetailDialog(api: api, id: id),
     );
   }
 
-  String formatType(String type) {
-    return type
-        .split('_')
-        .map(
-          (word) =>
-              '${word[0]}${word.substring(1).toLowerCase()}',
-        )
-        .join(' ');
-  }
+  // ---------------------------------------------------------------- UI
 
-  IconData getTypeIcon(String type) {
-    switch (type) {
-      case 'DELIVERY':
-        return Icons.local_shipping_outlined;
-
-      case 'TRANSFER':
-        return Icons.swap_horiz;
-
-      case 'WALLET':
-        return Icons.account_balance_wallet_outlined;
-
-      case 'AIRTIME':
-        return Icons.phone_android;
-
-      case 'DATA':
-        return Icons.wifi;
-
-      case 'CABLE':
-        return Icons.tv_outlined;
-
-      case 'ELECTRICITY':
-        return Icons.bolt_outlined;
-
-      case 'EXAM_PIN':
-        return Icons.school_outlined;
-
-      case 'ID_VERIFICATION':
-        return Icons.verified_user_outlined;
-
-      default:
-        return Icons.notifications_outlined;
-    }
-  }
-
-  Widget buildRecipientSelector() {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade200,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: buildRecipientButton(
-              title: 'All Users',
-              icon: Icons.groups_outlined,
-              selected: sendToAllUsers,
-              onTap: () {
-                setState(() {
-                  sendToAllUsers = true;
-                });
-              },
-            ),
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _surface,
+      appBar: AppBar(
+        title: const Text('Push Notifications'),
+        backgroundColor: _green,
+        foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: capsLoading ? null : _loadCapabilities,
+            icon: const Icon(Icons.refresh),
           ),
-          const SizedBox(width: 5),
-          Expanded(
-            child: buildRecipientButton(
-              title: 'Single User',
-              icon: Icons.person_outline,
-              selected: !sendToAllUsers,
-              onTap: () {
-                setState(() {
-                  sendToAllUsers = false;
-                });
-              },
+        ],
+      ),
+      body: SafeArea(child: _body()),
+    );
+  }
+
+  Widget _body() {
+    if (capsLoading) {
+      return const Center(
+          child: Padding(
+        padding: EdgeInsets.all(32),
+        child: LinearProgressIndicator(color: _green),
+      ));
+    }
+    if (capsError != null || !canView) {
+      return _StateMessage(
+        icon: Icons.lock_outline,
+        title: 'Push notifications unavailable',
+        body: capsError ??
+            'Your account does not have permission to view push notifications.',
+        onRetry: _loadCapabilities,
+      );
+    }
+    return LayoutBuilder(builder: (context, box) {
+      final wide = box.maxWidth >= 1000;
+      final compose = canSend ? _composeCard() : _noSendCard();
+      final history = _historyCard();
+      if (wide) {
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 5, child: compose),
+              const SizedBox(width: 20),
+              Expanded(flex: 4, child: history),
+            ],
+          ),
+        );
+      }
+      return ListView(
+        padding: const EdgeInsets.all(14),
+        children: [compose, const SizedBox(height: 16), history],
+      );
+    });
+  }
+
+  Widget _card({required Widget child}) => Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFCFEFC),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFFDCE8E0)),
+        ),
+        child: child,
+      );
+
+  Widget _heading(String text, {String? sub}) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(text,
+              style: const TextStyle(
+                  fontSize: 17, fontWeight: FontWeight.w700, color: _ink)),
+          if (sub != null) ...[
+            const SizedBox(height: 4),
+            Text(sub, style: const TextStyle(fontSize: 13, color: _muted)),
+          ],
+        ],
+      );
+
+  Widget _noSendCard() => _card(
+        child: _heading('View only',
+            sub: 'You can review campaign history. Composing requires the '
+                'notifications.send permission.'),
+      );
+
+  Widget _composeCard() {
+    final sendAllowed = deliveryEnabled && canSend;
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _heading('Compose push notification',
+              sub: 'Preview the audience, then confirm explicitly.'),
+          if (!deliveryEnabled) ...[
+            const SizedBox(height: 14),
+            const _Banner(
+              key: Key('push-delivery-blocked'),
+              icon: Icons.block,
+              color: Color(0xFF8A5A0E),
+              text: 'Sending is blocked for this release. Push delivery has not '
+                  'been enabled on the server, so campaigns cannot be queued. '
+                  'You may still draft and preview the audience.',
             ),
+          ],
+          const SizedBox(height: 18),
+          TextField(
+            key: const Key('push-title'),
+            controller: titleCtrl,
+            enabled: !locked,
+            maxLength: kPushTitleMax,
+            decoration: _input('Title'),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('push-message'),
+            controller: messageCtrl,
+            enabled: !locked,
+            maxLength: kPushMessageMax,
+            minLines: 4,
+            maxLines: 8,
+            decoration: _input('Message'),
+          ),
+          const SizedBox(height: 12),
+          const Text('Audience',
+              style: TextStyle(fontWeight: FontWeight.w600, color: _ink)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final k in const [
+                'ALL_CUSTOMERS',
+                'ACTIVE_CUSTOMERS',
+                'SELECTED_CUSTOMERS'
+              ])
+                ChoiceChip(
+                  key: Key('push-audience-$k'),
+                  label: Text(_audienceLabel(k)),
+                  selected: audienceKind == k,
+                  selectedColor: _green.withValues(alpha: 0.16),
+                  onSelected: locked ? null : (_) => _setAudience(k),
+                ),
+            ],
+          ),
+          if (audienceKind == 'SELECTED_CUSTOMERS') _customerPicker(),
+          const SizedBox(height: 16),
+          if (composeError != null)
+            _Banner(
+                key: const Key('push-compose-error'),
+                icon: ambiguous ? Icons.help_outline : Icons.error_outline,
+                color: const Color(0xFFA3302A),
+                text: composeError!),
+          if (composeNotice != null)
+            _Banner(
+                key: const Key('push-compose-notice'),
+                icon: Icons.schedule,
+                color: _greenDark,
+                text: composeNotice!),
+          if (previewCount != null && !ambiguous) ...[
+            const SizedBox(height: 8),
+            Text(
+              key: const Key('push-preview-count'),
+              'Estimated recipients: $previewCount',
+              style: const TextStyle(
+                  fontWeight: FontWeight.w700, color: _greenDark),
+            ),
+            const SizedBox(height: 10),
+            _NotificationPreview(
+                title: titleCtrl.text.trim(), message: messageCtrl.text.trim()),
+          ],
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              if (ambiguous)
+                FilledButton.icon(
+                  key: const Key('push-retry-same'),
+                  style: FilledButton.styleFrom(backgroundColor: _green),
+                  onPressed: submitting || !sendAllowed ? null : _submit,
+                  icon: const Icon(Icons.replay),
+                  label: const Text('Retry same request'),
+                )
+              else ...[
+                OutlinedButton.icon(
+                  key: const Key('push-preview'),
+                  onPressed: locked || previewLoading ? null : _preview,
+                  icon: const Icon(Icons.visibility_outlined),
+                  label: Text(previewLoading ? 'Checking...' : 'Preview audience'),
+                ),
+                FilledButton.icon(
+                  key: const Key('push-send'),
+                  style: FilledButton.styleFrom(backgroundColor: _green),
+                  onPressed: !sendAllowed || previewCount == null || locked
+                      ? null
+                      : _confirmAndSubmit,
+                  icon: const Icon(Icons.send_outlined),
+                  label: Text(submitting ? 'Submitting...' : 'Review and send'),
+                ),
+              ],
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget buildRecipientButton({
-    required String title,
-    required IconData icon,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return Material(
-      color: selected ? Colors.green : Colors.transparent,
-      borderRadius: BorderRadius.circular(11),
-      child: InkWell(
-        onTap: isSending ? null : onTap,
-        borderRadius: BorderRadius.circular(11),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 13,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 19,
-                color: selected
-                    ? Colors.white
-                    : Colors.grey.shade700,
-              ),
-              const SizedBox(width: 7),
-              Flexible(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    color: selected
-                        ? Colors.white
-                        : Colors.grey.shade800,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget buildInformationCard() {
-    final title = sendToAllUsers
-        ? 'Broadcast Notification'
-        : 'Direct Notification';
-
-    final description = sendToAllUsers
-        ? 'This notification will be sent to every active Servicepay user.'
-        : 'Enter the MongoDB user ID of the customer who should receive this notification.';
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.green.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: Colors.green.withValues(alpha: 0.25),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _customerPicker() {
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(
-            sendToAllUsers
-                ? Icons.campaign_outlined
-                : Icons.person_pin_outlined,
-            color: Colors.green.shade700,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          Row(children: [
+            Expanded(
+              child: TextField(
+                key: const Key('push-customer-search'),
+                controller: customerSearchCtrl,
+                enabled: !locked,
+                onSubmitted: (_) => _searchCustomers(),
+                decoration: _input('Search name, email or phone',
+                    icon: Icons.search),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filledTonal(
+              tooltip: 'Search customers',
+              onPressed: locked || customersLoading ? null : _searchCustomers,
+              icon: const Icon(Icons.arrow_forward),
+            ),
+          ]),
+          const SizedBox(height: 8),
+          Text('${selected.length} selected',
+              style: const TextStyle(fontSize: 12, color: _muted)),
+          if (customersLoading)
+            const Padding(
+                padding: EdgeInsets.all(12),
+                child: LinearProgressIndicator(color: _green)),
+          if (customersError != null)
+            Text(customersError!, style: const TextStyle(color: Colors.red)),
+          if (!customersLoading && customers.isEmpty && customersError == null)
+            const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text('No customers found.',
+                  style: TextStyle(color: _muted)),
+            ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 280),
+            child: ListView(
+              shrinkWrap: true,
               children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    color: Colors.green.shade800,
+                for (final c in customers)
+                  CheckboxListTile(
+                    key: Key('push-customer-${c['id']}'),
+                    dense: true,
+                    activeColor: _green,
+                    value: selected.containsKey(c['id'].toString()),
+                    onChanged:
+                        locked ? null : (v) => _toggleCustomer(c, v == true),
+                    title: Text('${c['fullName'] ?? 'Customer'}'),
+                    subtitle: Text(
+                        [c['email'], c['phone'], c['status']]
+                            .where((v) => v != null && '$v'.isNotEmpty)
+                            .join('  |  '),
+                        style: const TextStyle(fontSize: 12)),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  description,
-                  style: TextStyle(
-                    height: 1.4,
-                    fontSize: 13,
-                    color: Colors.grey.shade700,
-                  ),
-                ),
               ],
             ),
           ),
@@ -397,274 +644,357 @@ class _AdminNotificationsScreenState
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF5F7FA),
-      appBar: AppBar(
-        title: const Text('Send Notifications'),
-        backgroundColor: Colors.green,
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            tooltip: 'Clear form',
-            onPressed: isSending ? null : clearForm,
-            icon: const Icon(Icons.refresh),
+  Widget _historyCard() {
+    final pages = (historyTotal / historyLimit).ceil().clamp(1, 1 << 30);
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _heading('Campaign history',
+              sub: 'Accepted is not delivered. Device delivery is not measurable.'),
+          const SizedBox(height: 14),
+          TextField(
+            key: const Key('push-history-search'),
+            controller: historySearchCtrl,
+            onSubmitted: (_) {
+              historyPage = 1;
+              _loadHistory();
+            },
+            decoration: _input('Search campaigns', icon: Icons.search),
+          ),
+          const SizedBox(height: 12),
+          if (historyLoading)
+            const LinearProgressIndicator(color: _green)
+          else if (historyError != null)
+            _StateMessage(
+                icon: Icons.error_outline,
+                title: 'Could not load history',
+                body: historyError!,
+                onRetry: _loadHistory)
+          else if (campaigns.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(20),
+              child: Text('No campaigns yet.',
+                  textAlign: TextAlign.center, style: TextStyle(color: _muted)),
+            )
+          else
+            for (final c in campaigns)
+              ListTile(
+                key: Key('push-campaign-${c['id']}'),
+                contentPadding: EdgeInsets.zero,
+                onTap: () => _openDetail(c['id'].toString()),
+                title: Text('${c['title'] ?? ''}',
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(
+                  '${_audienceLabel('${(c['audience'] as Map?)?['kind'] ?? ''}')}'
+                  '  |  ${c['recipientCount'] ?? 0} recipients'
+                  '  |  ${c['senderName'] ?? ''}  |  ${_date(c['createdAt'])}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                trailing: _StatePill('${c['status'] ?? 'UNKNOWN'}'),
+              ),
+          const SizedBox(height: 8),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              IconButton(
+                tooltip: 'Previous page',
+                onPressed: historyPage > 1 && !historyLoading
+                    ? () {
+                        historyPage--;
+                        _loadHistory();
+                      }
+                    : null,
+                icon: const Icon(Icons.chevron_left),
+              ),
+              Text('Page $historyPage of $pages'),
+              IconButton(
+                tooltip: 'Next page',
+                onPressed: historyPage < pages && !historyLoading
+                    ? () {
+                        historyPage++;
+                        _loadHistory();
+                      }
+                    : null,
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
           ),
         ],
       ),
-      body: SafeArea(
-        child: Form(
-          key: formKey,
-          child: ListView(
-            padding: const EdgeInsets.all(18),
-            children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: 0.05,
-                      ),
-                      blurRadius: 12,
-                      offset: const Offset(0, 5),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Notification Recipient',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    buildRecipientSelector(),
-                    const SizedBox(height: 16),
-                    buildInformationCard(),
-                    if (!sendToAllUsers) ...[
-                      const SizedBox(height: 18),
-                      TextFormField(
-                        controller: userIdController,
-                        enabled: !isSending,
-                        decoration: InputDecoration(
-                          labelText: 'Customer User ID',
-                          hintText:
-                              'Enter MongoDB user ID',
-                          prefixIcon: const Icon(
-                            Icons.person_search_outlined,
-                          ),
-                          border: OutlineInputBorder(
-                            borderRadius:
-                                BorderRadius.circular(14),
-                          ),
-                        ),
-                        validator: (value) {
-                          if (sendToAllUsers) {
-                            return null;
-                          }
+    );
+  }
+}
 
-                          if (value == null ||
-                              value.trim().isEmpty) {
-                            return 'Customer user ID is required.';
-                          }
-
-                          if (value.trim().length != 24) {
-                            return 'Enter a valid 24-character MongoDB user ID.';
-                          }
-
-                          return null;
-                        },
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(18),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: 0.05,
-                      ),
-                      blurRadius: 12,
-                      offset: const Offset(0, 5),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Notification Details',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    DropdownButtonFormField<String>(
-                      value: selectedType,
-                      decoration: InputDecoration(
-                        labelText: 'Notification Type',
-                        prefixIcon: Icon(
-                          getTypeIcon(selectedType),
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius:
-                              BorderRadius.circular(14),
-                        ),
-                      ),
-                      items: notificationTypes.map((type) {
-                        return DropdownMenuItem<String>(
-                          value: type,
-                          child: Text(formatType(type)),
-                        );
-                      }).toList(),
-                      onChanged: isSending
-                          ? null
-                          : (value) {
-                              if (value == null) return;
-
-                              setState(() {
-                                selectedType = value;
-                              });
-                            },
-                    ),
-                    const SizedBox(height: 18),
-                    TextFormField(
-                      controller: titleController,
-                      enabled: !isSending,
-                      textCapitalization:
-                          TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        labelText: 'Title',
-                        hintText:
-                            'Enter notification title',
-                        prefixIcon: const Icon(
-                          Icons.title,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius:
-                              BorderRadius.circular(14),
-                        ),
-                      ),
-                      validator: (value) {
-                        final title = value?.trim() ?? '';
-
-                        if (title.isEmpty) {
-                          return 'Notification title is required.';
-                        }
-
-                        if (title.length < 3) {
-                          return 'Title must contain at least 3 characters.';
-                        }
-
-                        if (title.length > 100) {
-                          return 'Title must not exceed 100 characters.';
-                        }
-
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 18),
-                    TextFormField(
-                      controller: messageController,
-                      enabled: !isSending,
-                      minLines: 5,
-                      maxLines: 8,
-                      textCapitalization:
-                          TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        labelText: 'Message',
-                        hintText:
-                            'Enter notification message',
-                        alignLabelWithHint: true,
-                        border: OutlineInputBorder(
-                          borderRadius:
-                              BorderRadius.circular(14),
-                        ),
-                      ),
-                      validator: (value) {
-                        final message = value?.trim() ?? '';
-
-                        if (message.isEmpty) {
-                          return 'Notification message is required.';
-                        }
-
-                        if (message.length < 5) {
-                          return 'Message must contain at least 5 characters.';
-                        }
-
-                        if (message.length > 500) {
-                          return 'Message must not exceed 500 characters.';
-                        }
-
-                        return null;
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-              SizedBox(
-                height: 54,
-                child: FilledButton.icon(
-                  onPressed:
-                      isSending ? null : sendNotification,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.green,
-                    shape: RoundedRectangleBorder(
-                      borderRadius:
-                          BorderRadius.circular(14),
-                    ),
-                  ),
-                  icon: isSending
-                      ? const SizedBox(
-                          width: 21,
-                          height: 21,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.5,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Icon(
-                          sendToAllUsers
-                              ? Icons.campaign_outlined
-                              : Icons.send_outlined,
-                        ),
-                  label: Text(
-                    isSending
-                        ? 'Sending...'
-                        : sendToAllUsers
-                            ? 'Send to All Users'
-                            : 'Send to Customer',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 30),
-            ],
-          ),
-        ),
+InputDecoration _input(String label, {IconData? icon}) => InputDecoration(
+      labelText: label,
+      prefixIcon: icon == null ? null : Icon(icon),
+      filled: true,
+      fillColor: Colors.white.withValues(alpha: 0.7),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: _green, width: 1.6),
       ),
+    );
+
+String _audienceLabel(String kind) => switch (kind) {
+      'ALL_CUSTOMERS' => 'All customers',
+      'ACTIVE_CUSTOMERS' => 'Active customers',
+      'SELECTED_CUSTOMERS' => 'Selected customers',
+      _ => kind,
+    };
+
+String _date(dynamic v) {
+  final d = DateTime.tryParse('${v ?? ''}');
+  if (d == null) return '';
+  final l = d.toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
+}
+
+class _StatePill extends StatelessWidget {
+  const _StatePill(this.state);
+  final String state;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (state) {
+      'ACCEPTED' => _green,
+      'FAILED' => const Color(0xFFA3302A),
+      'SKIPPED' || 'UNKNOWN' => _muted,
+      _ => const Color(0xFF8A5A0E),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(state,
+          style: TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w700, color: color)),
+    );
+  }
+}
+
+class _Banner extends StatelessWidget {
+  const _Banner(
+      {super.key, required this.icon, required this.color, required this.text});
+  final IconData icon;
+  final Color color;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.3)),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(icon, color: color, size: 20),
+          const SizedBox(width: 10),
+          Expanded(child: Text(text, style: TextStyle(color: color, height: 1.4))),
+        ]),
+      );
+}
+
+class _NotificationPreview extends StatelessWidget {
+  const _NotificationPreview({required this.title, required this.message});
+  final String title;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        key: const Key('push-visual-preview'),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1C2B22),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(
+            width: 34,
+            height: 34,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+                color: _green, borderRadius: BorderRadius.circular(9)),
+            child: const Text('SP',
+                style: TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w800)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('ServicePay  |  now',
+                  style: TextStyle(color: Color(0xFF9DB5A6), fontSize: 11)),
+              const SizedBox(height: 3),
+              Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: Color(0xFFF1F7F3), fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(message,
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Color(0xFFCFDCD4), fontSize: 13)),
+            ]),
+          ),
+        ]),
+      );
+}
+
+class _StateMessage extends StatelessWidget {
+  const _StateMessage(
+      {required this.icon,
+      required this.title,
+      required this.body,
+      required this.onRetry});
+  final IconData icon;
+  final String title;
+  final String body;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 40, color: _muted),
+            const SizedBox(height: 10),
+            Text(title,
+                style: const TextStyle(
+                    fontWeight: FontWeight.w700, fontSize: 16, color: _ink)),
+            const SizedBox(height: 6),
+            Text(body,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: _muted)),
+            const SizedBox(height: 12),
+            OutlinedButton(onPressed: onRetry, child: const Text('Retry')),
+          ]),
+        ),
+      );
+}
+
+class _CampaignDetailDialog extends StatefulWidget {
+  const _CampaignDetailDialog({required this.api, required this.id});
+  final AdminPushApi api;
+  final String id;
+
+  @override
+  State<_CampaignDetailDialog> createState() => _CampaignDetailDialogState();
+}
+
+class _CampaignDetailDialogState extends State<_CampaignDetailDialog> {
+  Map<String, dynamic>? data;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => error = null);
+    try {
+      final r = await widget.api.campaign(widget.id);
+      if (mounted) setState(() => data = r);
+    } on AdminPushException catch (e) {
+      if (mounted) setState(() => error = e.message);
+    }
+  }
+
+  List<Widget> _stats(String label, dynamic list) {
+    final rows = (list as List?)?.whereType<Map>().toList() ?? [];
+    return [
+      const SizedBox(height: 12),
+      Text(label,
+          style: const TextStyle(fontWeight: FontWeight.w700, color: _ink)),
+      const SizedBox(height: 6),
+      if (rows.isEmpty)
+        const Text('No data.', style: TextStyle(color: _muted))
+      else
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final r in rows)
+            Chip(
+              label: Text('${r['state']}: ${r['count']}'),
+              backgroundColor: _green.withValues(alpha: 0.08),
+            ),
+        ]),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Map<String, dynamic>.from((data?['campaign'] as Map?) ?? {});
+    final stats = (data?['statistics'] as Map?) ?? {};
+    final recipients = (data?['recipients'] as List?)?.whereType<Map>().toList() ?? [];
+    return AlertDialog(
+      title: Text(data == null ? 'Campaign' : '${c['title'] ?? ''}'),
+      content: SizedBox(
+        width: 520,
+        child: error != null
+            ? Text(error!, style: const TextStyle(color: Colors.red))
+            : data == null
+                ? const LinearProgressIndicator(color: _green)
+                : SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('${c['message'] ?? ''}'),
+                        const SizedBox(height: 10),
+                        Wrap(spacing: 8, runSpacing: 6, children: [
+                          _StatePill('${c['status'] ?? 'UNKNOWN'}'),
+                          Text(
+                              '${c['recipientCount'] ?? 0} recipients  |  '
+                              '${_audienceLabel('${(c['audience'] as Map?)?['kind'] ?? ''}')}  |  '
+                              '${c['senderName'] ?? ''}  |  ${_date(c['createdAt'])}',
+                              style: const TextStyle(fontSize: 12, color: _muted)),
+                        ]),
+                        ..._stats('Notification records', stats['notifications']),
+                        ..._stats('Provider hand-off', stats['provider']),
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Provider ACCEPTED means the push service took the '
+                          'message. Delivery to devices is not measurable.',
+                          style: TextStyle(fontSize: 12, color: _muted),
+                        ),
+                        if (recipients.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          const Text('Recipients',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.w700, color: _ink)),
+                          for (final r in recipients.take(50))
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Row(children: [
+                                Expanded(
+                                    child: Text('${r['userId']}',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 12))),
+                                _StatePill('${r['state'] ?? 'UNKNOWN'}'),
+                              ]),
+                            ),
+                          if (recipients.length > 50)
+                            Text('and ${recipients.length - 50} more',
+                                style: const TextStyle(color: _muted)),
+                        ],
+                      ],
+                    ),
+                  ),
+      ),
+      actions: [
+        if (error != null)
+          TextButton(onPressed: _load, child: const Text('Retry')),
+        TextButton(
+            onPressed: () => Navigator.pop(context), child: const Text('Close')),
+      ],
     );
   }
 }

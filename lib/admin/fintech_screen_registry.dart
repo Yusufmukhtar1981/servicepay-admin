@@ -134,6 +134,7 @@ Widget? fintechScreenForTitle(String title, {AdminAccess? access}) {
     case 'KYC Management':
       return AdminKycScreen();
     case 'Notifications':
+    case 'Push Notifications':
       return AdminNotificationsScreen();
     case 'Riders':
       return AdminRidersScreen();

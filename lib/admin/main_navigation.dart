@@ -1288,7 +1288,7 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         page: const AdminNotificationsScreen(),
         icon: Icons.notifications_outlined,
         activeIcon: Icons.notifications_rounded,
-        label: 'Notifications',
+        label: 'Push Notifications',
       );
     }
 

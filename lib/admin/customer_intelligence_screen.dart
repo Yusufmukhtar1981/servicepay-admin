@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'admin_permissions.dart';
 import 'customer_export_platform.dart' as export_platform;
 import 'customer_intelligence_api.dart';
+import 'admin_transaction_history_section.dart';
 
 class CustomerIntelligenceScreen extends StatefulWidget {
   const CustomerIntelligenceScreen({super.key, this.api, this.access});
@@ -252,7 +253,8 @@ class _CustomerIntelligenceScreenState
     if (id.isEmpty) return;
     await showDialog<void>(
       context: context,
-      builder: (_) => _CustomerProfileDialog(api: _api, id: id),
+      builder: (_) =>
+          _CustomerProfileDialog(api: _api, id: id, access: _access),
     );
   }
 
@@ -1599,9 +1601,11 @@ class _CustomerIntelligenceScreenState
 }
 
 class _CustomerProfileDialog extends StatefulWidget {
-  const _CustomerProfileDialog({required this.api, required this.id});
+  const _CustomerProfileDialog(
+      {required this.api, required this.id, this.access});
   final CustomerIntelligenceApi api;
   final String id;
+  final AdminAccess? access;
   @override
   State<_CustomerProfileDialog> createState() => _CustomerProfileDialogState();
 }
@@ -1750,6 +1754,15 @@ class _CustomerProfileDialogState extends State<_CustomerProfileDialog> {
                                   color: _ink,
                                   fontWeight: FontWeight.w800,
                                   fontSize: 16)),
+                          if (canViewFullTransactionHistory(widget.access))
+                          TextButton.icon(
+                            onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                    builder: (_) => AdminTransactionHistoryPage(
+                                        customerId: widget.id))),
+                            icon: const Icon(Icons.open_in_new, size: 16),
+                            label: const Text('Open full audit history'),
+                          ),
                           const SizedBox(height: 7),
                           if (transactions.isEmpty)
                             const _EmptyInline(

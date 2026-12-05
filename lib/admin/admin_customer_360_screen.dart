@@ -6,6 +6,7 @@ import 'account_security_recovery.dart';
 import 'customer_profile_admin.dart';
 import 'customer_virtual_account_admin.dart';
 import 'customer_360_directory.dart';
+import 'admin_transaction_history_section.dart';
 
 class AdminCustomer360Screen extends StatefulWidget {
   const AdminCustomer360Screen({
@@ -735,6 +736,19 @@ class _AdminCustomer360ScreenState extends State<AdminCustomer360Screen> {
   Widget _transactionsCard() => _Card(
       title: 'Transactions',
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (_selectedId != null && canViewFullTransactionHistory(_access))
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              key: const Key('customer360-full-history'),
+              onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                      builder: (_) => AdminTransactionHistoryPage(
+                          customerId: _selectedId))),
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: const Text('Open full audit history'),
+            ),
+          ),
         _transactionFilters(),
         const SizedBox(height: 10),
         _transactions.isEmpty

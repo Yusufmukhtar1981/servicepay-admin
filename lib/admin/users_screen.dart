@@ -11,6 +11,17 @@ import 'admin_permissions.dart';
 import 'customer_export_api.dart';
 import 'customer_export_panel.dart';
 import 'customer_profile_admin.dart';
+import 'admin_transaction_history_api.dart';
+import 'admin_transaction_history_section.dart';
+
+/// Presentation guard for the read-only customer Transactions section:
+/// Head Office AND transactions.view. Independent of profile edit rights.
+@visibleForTesting
+bool customerTransactionsVisible(
+    {required String role, required Set<String> permissions}) {
+  return canViewFullTransactionHistory(
+      AdminAccess(role: role, permissions: permissions));
+}
 
 class AdminUsersScreen extends StatefulWidget {
   const AdminUsersScreen({
@@ -19,6 +30,7 @@ class AdminUsersScreen extends StatefulWidget {
     this.permissions = const <String>{},
     this.api,
     this.profileApi,
+    this.historyApi,
   });
 
   /// These values are supplied by the authenticated parent. They are only
@@ -27,6 +39,7 @@ class AdminUsersScreen extends StatefulWidget {
   final Set<String> permissions;
   final Phase1OperationsApi? api;
   final AdminCustomerProfileApi? profileApi;
+  final AdminTransactionHistoryApi? historyApi;
 
   @override
   State<AdminUsersScreen> createState() => _AdminUsersScreenState();
@@ -89,6 +102,10 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
       AdminAccess.normalizeRole(widget.adminRole) == 'HEAD_OFFICE';
   bool get _canViewCustomerProfileHistory =>
       AdminAccess.normalizeRole(widget.adminRole) == 'HEAD_OFFICE';
+
+  /// Read-only history: transactions.view or Head Office. Server enforces.
+  bool get _canViewCustomerTransactions => customerTransactionsVisible(
+      role: widget.adminRole, permissions: widget.permissions);
 
   bool get _canExportCustomers => _access.canExportCustomers;
 
@@ -1113,6 +1130,33 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
                                   ),
                                 ),
                             ],
+                          ),
+                          const SizedBox(height: 20),
+                        ],
+                        if (_userRole(user) == 'CUSTOMER' &&
+                            _canViewCustomerTransactions) ...[
+                          const Text(
+                            'Transactions',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xFF101828),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            key: const Key('customer-transactions-open'),
+                            icon: const Icon(Icons.receipt_long_rounded),
+                            label: const Text('View Transaction History'),
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => AdminTransactionHistoryPage(
+                                  customerId: _text(user, '_id', fallback: ''),
+                                  customerName: _displayName(user),
+                                  api: widget.historyApi,
+                                ),
+                              ),
+                            ),
                           ),
                           const SizedBox(height: 20),
                         ],

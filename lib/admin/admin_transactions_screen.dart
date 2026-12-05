@@ -6,6 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'admin_manual_refunds_api.dart';
+import 'admin_transaction_history_api.dart';
+import 'admin_transaction_history_section.dart';
 
 @visibleForTesting
 List<MapEntry<String, String>> transactionProviderDetailFields(
@@ -39,7 +41,10 @@ List<MapEntry<String, String>> transactionProviderDetailFields(
 }
 
 class AdminTransactionsScreen extends StatefulWidget {
-  const AdminTransactionsScreen({super.key, this.refundsApi});
+  const AdminTransactionsScreen({super.key, this.refundsApi, this.historyApi});
+
+  @visibleForTesting
+  final AdminTransactionHistoryApi? historyApi;
 
   @visibleForTesting
   final AdminManualRefundsApi? refundsApi;
@@ -1695,6 +1700,46 @@ class _AdminTransactionsScreenState extends State<AdminTransactionsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Builder(
+        builder: (BuildContext context) => TabBarView(
+          children: <Widget>[
+            Scaffold(
+              backgroundColor: const Color(0xFFF5F7FA),
+              appBar: AppBar(
+                backgroundColor: const Color(0xFF0F766E),
+                foregroundColor: Colors.white,
+                surfaceTintColor: Colors.transparent,
+                elevation: 0,
+                title: const Text('Admin Transactions',
+                    style: TextStyle(fontWeight: FontWeight.w800)),
+                bottom: _tabs(),
+              ),
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(14),
+                child: AdminTransactionHistorySection(api: widget.historyApi),
+              ),
+            ),
+            _operationalTools(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  PreferredSizeWidget _tabs() => const TabBar(
+        labelColor: Colors.white,
+        unselectedLabelColor: Color(0xFFCCE7E3),
+        indicatorColor: Colors.white,
+        tabs: <Widget>[
+          Tab(text: 'All history'),
+          Tab(text: 'Operational tools'),
+        ],
+      );
+
+  /// Existing reconciliation, manual refund and refund-history tools.
+  Widget _operationalTools() {
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
@@ -1702,6 +1747,7 @@ class _AdminTransactionsScreenState extends State<AdminTransactionsScreen> {
         foregroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
+        bottom: _tabs(),
         title: const Text(
           'Admin Transactions',
           style: TextStyle(

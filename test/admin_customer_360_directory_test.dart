@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:servicepay_app/admin/admin_transaction_history_api.dart';
 import 'package:servicepay_app/admin/admin_customer_360_api.dart';
 import 'package:servicepay_app/admin/admin_customer_360_screen.dart';
 import 'package:servicepay_app/admin/admin_permissions.dart';
@@ -28,7 +29,8 @@ Map<String, dynamic> _row(String id, {bool hasAccount = false}) => {
     };
 
 MockClient _client(List<http.Request> requests,
-        {int total = 2, int pages = 2, bool fail = false, bool empty = false}) =>
+        {int total = 2, int pages = 2, bool fail = false, bool empty = false,
+        bool productionIds = false}) =>
     MockClient((request) async {
       requests.add(request);
       final path = request.url.path;
@@ -43,7 +45,9 @@ MockClient _client(List<http.Request> requests,
             jsonEncode({
               'success': true,
               'data': {
-                'items': empty ? [] : [_row('${page}1'), _row('${page}2', hasAccount: true)],
+                'items': empty ? [] : [_row('${page}1'), _row('${page}2', hasAccount: true)]
+                    .map((row) => productionIds ? {...row,
+                      'id': '${row['id']}'.padLeft(24, '0')} : row).toList(),
                 'pagination': {
                   'page': page,
                   'limit': 20,
@@ -59,7 +63,8 @@ MockClient _client(List<http.Request> requests,
             jsonEncode({
               'success': true,
               'data': {
-                'profile': {'id': '11', 'fullName': 'Halima Bello 11'},
+                'profile': {'id': productionIds ? '11'.padLeft(24, '0') : '11',
+                  'fullName': 'Halima Bello 11', if (productionIds) 'role': 'CUSTOMER'},
                 'items': [],
                 'pagination': {'page': 1, 'totalPages': 1},
                 'capabilities': {},
@@ -181,17 +186,30 @@ void main() {
     final requests = <http.Request>[];
     await tester.pumpWidget(MaterialApp(
       home: AdminCustomer360Screen(
-        api: AdminCustomer360Api(client: _client(requests)),
+        api: AdminCustomer360Api(client: _client(requests, productionIds: true)),
+        historyApi: AdminTransactionHistoryApi(
+          client: MockClient((request) async {
+            requests.add(request);
+            return http.Response(jsonEncode({
+              'success': true, 'data': {'items': [],
+                'pagination': {'page': 1, 'limit': 20, 'total': 0, 'totalPages': 1},
+                'options': {}}
+            }), 200);
+          }),
+          tokenProvider: () async => 'isolated-fixture-token',
+          baseUrl: 'https://staging.example/api',
+        ),
         access: const AdminAccess(role: 'HEAD_OFFICE', permissions: {}),
       ),
     ));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('customer-directory')), findsOneWidget);
-    expect(find.byKey(const Key('directory-va-11')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('directory-open-11')));
+    final customerId = '11'.padLeft(24, '0');
+    expect(find.byKey(Key('directory-va-$customerId')), findsOneWidget);
+    await tester.tap(find.byKey(Key('directory-open-$customerId')));
     await tester.pumpAndSettle();
     expect(
-        requests.any((r) => r.url.path.endsWith('/customer360/11')), isTrue);
+        requests.any((r) => r.url.path.endsWith('/customer360/$customerId')), isTrue);
     // Selecting a profile never posts a generation request.
     expect(requests.every((r) => r.method == 'GET'), isTrue);
     expect(tester.takeException(), isNull);

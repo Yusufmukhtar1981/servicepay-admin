@@ -1755,16 +1755,17 @@ class _CustomerProfileDialogState extends State<_CustomerProfileDialog> {
                                   fontWeight: FontWeight.w800,
                                   fontSize: 16)),
                           if (canViewFullTransactionHistory(widget.access))
-                          TextButton.icon(
-                            onPressed: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                    builder: (_) => AdminTransactionHistoryPage(
-                                        customerId: widget.id))),
-                            icon: const Icon(Icons.open_in_new, size: 16),
-                            label: const Text('Open full audit history'),
-                          ),
-                          const SizedBox(height: 7),
-                          if (transactions.isEmpty)
+                            OutlinedButton.icon(
+                              onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                      builder: (_) => AdminTransactionHistoryPage(
+                                          customerId: widget.id))),
+                              icon: const Icon(Icons.receipt_long_outlined),
+                              label: const Text('View all transactions'),
+                            )
+                          else ...[
+                            const SizedBox(height: 7),
+                            if (transactions.isEmpty)
                             const _EmptyInline(
                                 message:
                                     'No transactions in this history page.')
@@ -1790,6 +1791,7 @@ class _CustomerProfileDialogState extends State<_CustomerProfileDialog> {
                                           fontWeight: FontWeight.w700)),
                                 )),
                           _pager(pagination, (next) => _load(next)),
+                          ],
                           const Text(
                               'Amounts and transaction records are read-only engagement context; no financial controls are available here.',
                               style: TextStyle(

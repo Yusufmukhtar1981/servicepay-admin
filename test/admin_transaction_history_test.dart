@@ -8,6 +8,9 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:servicepay_app/admin/admin_transaction_history_api.dart';
 import 'package:servicepay_app/admin/admin_transaction_history_section.dart';
+import 'package:servicepay_app/admin/admin_customer_360_api.dart';
+import 'package:servicepay_app/admin/admin_customer_360_screen.dart';
+import 'package:servicepay_app/admin/admin_permissions.dart';
 import 'package:servicepay_app/admin/users_screen.dart';
 
 Map<String, dynamic> _summary(String id,
@@ -304,6 +307,83 @@ void main() {
     expect(find.textContaining('Export cancelled'), findsOneWidget);
     expect(saved.length, 1);
   });
+
+  for (final bool denied in <bool>[false, true]) {
+  testWidgets('Customer 360 complete history page shows ${denied ? 'safe access failure' : 'ledger-backed records'}',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'auth_token': 'isolated-profile-fixture-session',
+    });
+    const String customerId = '000000000000000000000099';
+    final List<http.Request> historyRequests = <http.Request>[];
+    final MockClient profiles = MockClient((http.Request request) async {
+      final String path = request.url.path;
+      Map<String, dynamic> data = <String, dynamic>{'items': <Object>[],
+        'pagination': <String, int>{'page': 1, 'totalPages': 1}};
+      if (path.endsWith('/search')) {
+        data = <String, dynamic>{'items': <Object>[
+          <String, String>{'id': customerId, 'fullName': 'Profile audit fixture'}
+        ]};
+      } else if (path.endsWith('/$customerId')) {
+        data = <String, dynamic>{
+          'profile': <String, String>{'id': customerId,
+            'fullName': 'Profile audit fixture', 'role': 'CUSTOMER'},
+          'capabilities': <String, bool>{'financial': false, 'kyc': false,
+            'support': false, 'security': false}, 'usage': <Object>[],
+        };
+      }
+      return http.Response(jsonEncode(<String, dynamic>{
+        'success': true, 'data': data}), 200);
+    });
+    final Map<String, dynamic> adjustment =
+        _summary('ledger:000000000000000000000061',
+          reason: 'Recorded profile ledger adjustment');
+    (adjustment['customer'] as Map<String, dynamic>)['id'] = customerId;
+    final AdminTransactionHistoryApi history = _api((http.Request request) async {
+      historyRequests.add(request);
+      if (denied) {
+        return http.Response(jsonEncode(<String, Object>{
+          'success': false, 'message': 'History access denied',
+        }), 403);
+      }
+      return http.Response(jsonEncode(_list(<Map<String, dynamic>>[adjustment],
+          totalPages: 1)), 200);
+    });
+    tester.view.physicalSize = const Size(390, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(home: AdminCustomer360Screen(
+      api: AdminCustomer360Api(client: profiles), historyApi: history,
+      access: const AdminAccess(role: 'HEAD_OFFICE', permissions: <String>{}),
+    )));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Profile audit fixture');
+    await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
+    await tester.pumpAndSettle();
+    final Finder result = find.widgetWithText(ListTile, 'Profile audit fixture');
+    await tester.ensureVisible(result);
+    await tester.tap(result);
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const Key('customer360-full-history')),
+        500, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.byKey(const Key('customer360-full-history')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AdminTransactionHistorySection), findsOneWidget);
+    expect(historyRequests, isNotEmpty);
+    expect(historyRequests.every((http.Request r) =>
+        r.url.path.endsWith('/admin/transaction-history') &&
+        r.url.queryParameters['customerId'] == customerId), isTrue);
+    if (denied) {
+      expect(find.text('Access unavailable'), findsOneWidget);
+      expect(find.textContaining('Recorded profile ledger adjustment'), findsNothing);
+    } else {
+      expect(find.textContaining('Recorded profile ledger adjustment'), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    profiles.close(); history.close();
+  });
+  }
 
   test('profile Transactions visibility is not gated by edit rights', () {
     // Scoped transactions.view is NOT elevated to global financial history.

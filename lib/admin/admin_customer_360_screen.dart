@@ -7,6 +7,7 @@ import 'customer_profile_admin.dart';
 import 'customer_virtual_account_admin.dart';
 import 'customer_360_directory.dart';
 import 'admin_transaction_history_section.dart';
+import 'admin_transaction_history_api.dart';
 
 class AdminCustomer360Screen extends StatefulWidget {
   const AdminCustomer360Screen({
@@ -14,12 +15,14 @@ class AdminCustomer360Screen extends StatefulWidget {
     this.api,
     this.profileApi,
     this.virtualAccountApi,
+    this.historyApi,
     this.access,
   });
 
   final AdminCustomer360Api? api;
   final AdminCustomerProfileApi? profileApi;
   final AdminCustomerVirtualAccountApi? virtualAccountApi;
+  final AdminTransactionHistoryApi? historyApi;
   final AdminAccess? access;
 
   @override
@@ -456,7 +459,7 @@ class _AdminCustomer360ScreenState extends State<AdminCustomer360Screen> {
       else
         _limited('Risk context is not included for your current access.'),
       _timelineCard(),
-      if (_cap('financial'))
+      if (_cap('financial') || canViewFullTransactionHistory(_access))
         _transactionsCard()
       else
         _limited(
@@ -733,22 +736,28 @@ class _AdminCustomer360ScreenState extends State<AdminCustomer360Screen> {
                         '${_date(e['occurredAt'])}  ·  ${_text(e['reference'])}${e['amount'] == null ? '' : '  ·  ${_money(e['amount'])}'}'))
                     .toList()),
       );
-  Widget _transactionsCard() => _Card(
+  Widget _transactionsCard() {
+    if (_selectedId != null && canViewFullTransactionHistory(_access)) {
+      return _Card(
+        title: 'Transactions',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Complete recorded history: purchases, transfers, deposits, refunds and Admin adjustments.'),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            key: const Key('customer360-full-history'),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => AdminTransactionHistoryPage(
+                customerId: _selectedId, api: widget.historyApi),
+            )),
+            icon: const Icon(Icons.receipt_long_outlined),
+            label: const Text('View all transactions'),
+          ),
+        ]),
+      );
+    }
+    return _Card(
       title: 'Transactions',
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (_selectedId != null && canViewFullTransactionHistory(_access))
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              key: const Key('customer360-full-history'),
-              onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                      builder: (_) => AdminTransactionHistoryPage(
-                          customerId: _selectedId))),
-              icon: const Icon(Icons.open_in_new, size: 16),
-              label: const Text('Open full audit history'),
-            ),
-          ),
         _transactionFilters(),
         const SizedBox(height: 10),
         _transactions.isEmpty
@@ -762,6 +771,7 @@ class _AdminCustomer360ScreenState extends State<AdminCustomer360Screen> {
                     .toList()),
         _pager(_transactionPagination, _transactionPage, _loadTransactions),
       ]));
+  }
   Widget _transactionFilters() =>
       LayoutBuilder(builder: (context, constraints) {
         final width = constraints.maxWidth < 540

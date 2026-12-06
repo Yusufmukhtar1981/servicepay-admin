@@ -13,11 +13,13 @@ class ProfitSharingSettingsScreen extends StatefulWidget {
     this.api,
     this.client,
     this.tokenProvider,
+    this.readOnly = false,
   });
 
   final ProfitSharingApi? api;
   final http.Client? client;
   final Future<String?> Function()? tokenProvider;
+  final bool readOnly;
 
   @override
   State<ProfitSharingSettingsScreen> createState() =>
@@ -161,7 +163,7 @@ class _ProfitSharingSettingsScreenState
       if (!mounted) return;
       setState(() {
         _data = data;
-        _canManage = data['canManage'] == true;
+        _canManage = !widget.readOnly && data['canManage'] == true;
         _distributionLive = false;
         _readiness = 'Checking live activation status with the backend…';
         final List<String> services = _services;
@@ -200,6 +202,7 @@ class _ProfitSharingSettingsScreenState
       final Map<String, dynamic> response = await _api.getCompany();
       final Map<String, dynamic> company =
           Map<String, dynamic>.from(response['data'] as Map);
+      if (widget.readOnly) company['canManage'] = false;
       if (!mounted) return;
       setState(() {
         _companyData = company;
@@ -620,6 +623,7 @@ class _ProfitSharingSettingsScreenState
   }
 
   Future<void> _saveCompanyRule() async {
+    if (widget.readOnly) return;
     if (_companySaving || _companyData?['canManage'] != true) return;
     if (_companyFrozenSave == null) {
       final String? issue = _validateCompanyRule();
@@ -717,6 +721,7 @@ class _ProfitSharingSettingsScreenState
   }
 
   Future<void> _setCompanyEnabled(bool enabled) async {
+    if (widget.readOnly) return;
     final Map<String, dynamic>? company = _companyData;
     if (_companySaving || company == null || company['canManage'] != true) {
       return;
@@ -828,6 +833,18 @@ class _ProfitSharingSettingsScreenState
             icon: const Icon(Icons.refresh_rounded),
           ),
         ],
+        bottom: widget.readOnly
+            ? const PreferredSize(
+                preferredSize: Size.fromHeight(64),
+                child: Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text(
+                    'Automatic commission processing is disabled. '
+                    'Saved rules and history are read-only.',
+                  ),
+                ),
+              )
+            : null,
       ),
       body: SafeArea(
         child: _loading && _data.isEmpty

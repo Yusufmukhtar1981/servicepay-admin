@@ -29,6 +29,7 @@ class _AdminProductCommissionScreenState
   String errorMessage = '';
 
   List<Map<String, dynamic>> commissions = [];
+  bool commissionProcessingEnabled = false;
 
   final List<Map<String, String>> products = const [
     {
@@ -246,6 +247,9 @@ class _AdminProductCommissionScreenState
           responseData['success'] != false) {
         setState(() {
           commissions = extractList(responseData);
+          final dynamic control = responseData['commissionProcessing'];
+          commissionProcessingEnabled =
+              control is Map && control['enabled'] == true;
           errorMessage = '';
         });
       } else {
@@ -368,6 +372,7 @@ class _AdminProductCommissionScreenState
   Future<void> openCommissionForm({
     Map<String, dynamic>? existing,
   }) async {
+    if (!commissionProcessingEnabled) return;
     String selectedProductCode = firstText(
       existing ?? {},
       const [
@@ -661,7 +666,7 @@ class _AdminProductCommissionScreenState
               ),
               actions: [
                 TextButton(
-                  onPressed: isSaving
+                  onPressed: isSaving || !commissionProcessingEnabled
                       ? null
                       : () {
                           Navigator.pop(
@@ -1215,7 +1220,7 @@ class _AdminProductCommissionScreenState
       ),
       floatingActionButton:
           FloatingActionButton.extended(
-        onPressed: isSaving
+        onPressed: isSaving || !commissionProcessingEnabled
             ? null
             : () {
                 openCommissionForm();
@@ -1279,7 +1284,7 @@ class _AdminProductCommissionScreenState
                         ),
                         SizedBox(height: 5),
                         Text(
-                          'Set fixed amounts for Head Office, Zonal Manager, State Manager and Agent for each successful transaction.',
+                          'Historical commission rules and reports. Automatic processing follows the central server control.',
                           style: TextStyle(
                             color:
                                 Color(0xFFE8F5EB),
@@ -1292,17 +1297,33 @@ class _AdminProductCommissionScreenState
                 ],
               ),
             ),
+            if (!commissionProcessingEnabled)
+              const Card(
+                key: Key('commission-processing-disabled'),
+                child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text(
+                    'Automatic commission processing is disabled. '
+                    'New earnings and payouts are paused. Historical records '
+                    'remain available; refund-linked reversals remain active.',
+                  ),
+                ),
+              ),
             OutlinedButton.icon(
               key: const Key('open-profit-sharing-settings'),
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute<void>(
-                    builder: (_) => const ProfitSharingSettingsScreen(),
+                    builder: (_) => ProfitSharingSettingsScreen(
+                      readOnly: !commissionProcessingEnabled,
+                    ),
                   ),
                 );
               },
               icon: const Icon(Icons.pie_chart_outline_rounded),
-              label: const Text('Configure profit sharing'),
+              label: Text(commissionProcessingEnabled
+                  ? 'Configure profit sharing'
+                  : 'View profit-sharing history'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: primaryGreen,
                 minimumSize: const Size.fromHeight(48),
@@ -1411,7 +1432,7 @@ class _AdminProductCommissionScreenState
                     ),
                     const SizedBox(height: 17),
                     FilledButton.icon(
-                      onPressed: () {
+                      onPressed: !commissionProcessingEnabled ? null : () {
                         openCommissionForm();
                       },
                       style:

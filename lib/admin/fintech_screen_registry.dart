@@ -31,6 +31,8 @@ import 'admin_phone_financing_screen.dart';
 import 'admin_customer_support_screen.dart';
 import 'admin_customer_360_screen.dart';
 import 'admin_privacy_requests_screen.dart';
+import 'central_customer_records_screen.dart';
+import 'official_records_requests_screen.dart';
 // AUTO-GENERATED SAFE REGISTRY.
 // Generated only from ServicePay strict verified screens.
 // Do not manually add unverified screens here.
@@ -61,6 +63,12 @@ Widget? fintechScreenForTitle(String title, {AdminAccess? access}) {
   }
 
   switch (title) {
+    case 'Transaction Intelligence':
+      return const CentralTransactionIntelligenceScreen();
+    case 'Customer Records':
+      return const CentralCustomerRecordsScreen();
+    case 'Official Records Requests':
+      return const OfficialRecordsRequestsScreen();
     case 'Customer 360':
       return const AdminCustomer360Screen();
     case 'Customer Support':

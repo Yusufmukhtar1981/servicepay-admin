@@ -19,6 +19,7 @@ class AdminTransactionHistoryApi {
     http.Client? client,
     String? baseUrl,
     Future<String?> Function()? tokenProvider,
+    this.recordsPath = '/admin/transaction-history',
   })  : _client = client ?? http.Client(),
         _ownsClient = client == null,
         baseUrl = (baseUrl ?? AdminApiConfiguration.baseUrl)
@@ -28,6 +29,7 @@ class AdminTransactionHistoryApi {
   final http.Client _client;
   final bool _ownsClient;
   final String baseUrl;
+  final String recordsPath;
   final Future<String?> Function() _tokenProvider;
 
   static Future<String?> _storedToken() async {
@@ -48,7 +50,7 @@ class AdminTransactionHistoryApi {
   Future<AdminTransactionHistoryResult> list(
       AdminTransactionHistoryQuery query) async {
     final Map<String, dynamic> body =
-        _decodeJson(await _get('/admin/transaction-history', query.toParams()));
+        _decodeJson(await _get(recordsPath, query.toParams()));
     final Map<String, dynamic> data = _asMap(body['data']);
     if (data['items'] is! List) {
       throw const AdminTransactionHistoryException(
@@ -64,7 +66,7 @@ class AdminTransactionHistoryApi {
           0, 'This entry has no usable ID.');
     }
     final Map<String, dynamic> body = _decodeJson(await _get(
-        '/admin/transaction-history/${Uri.encodeComponent(id)}', null));
+        '$recordsPath/${Uri.encodeComponent(id)}', null));
     final Map<String, dynamic> data = _asMap(body['data']);
     if (data.isEmpty) {
       throw const AdminTransactionHistoryException(
@@ -79,7 +81,7 @@ class AdminTransactionHistoryApi {
       ..remove('page')
       ..remove('limit');
     final http.Response response =
-        await _get('/admin/transaction-history/export.csv', params,
+        await _get('$recordsPath/export.csv', params,
             accept: 'text/csv');
     final String type = response.headers['content-type'] ?? '';
     if (!type.toLowerCase().contains('text/csv')) {
@@ -191,6 +193,7 @@ class AdminTransactionHistoryQuery {
     this.serviceType = '',
     this.provider = '',
     this.source = '',
+    this.direction = '',
     this.from = '',
     this.to = '',
     this.minAmount = '',
@@ -207,6 +210,7 @@ class AdminTransactionHistoryQuery {
   final String serviceType;
   final String provider;
   final String source;
+  final String direction;
   final String from;
   final String to;
   final String minAmount;
@@ -224,6 +228,7 @@ class AdminTransactionHistoryQuery {
       'serviceType': serviceType,
       'provider': provider,
       'source': source,
+      'direction': direction,
       'from': from,
       'to': to,
       'minAmount': minAmount,
@@ -247,12 +252,14 @@ class AdminTransactionHistoryResult {
     required this.total,
     required this.totalPages,
     required this.options,
+    this.summary = const <String, dynamic>{},
   });
 
   factory AdminTransactionHistoryResult.fromJson(Map<String, dynamic> data) {
     final Map<String, dynamic> p = _asMap(data['pagination']);
     final Map<String, dynamic> o = _asMap(data['options']);
     final int page = _asInt(p['page']) ?? 1;
+    final int totalPages = _asInt(p['totalPages']) ?? 1;
     return AdminTransactionHistoryResult(
       items: (data['items'] as List)
           .whereType<Map>()
@@ -262,15 +269,14 @@ class AdminTransactionHistoryResult {
       page: page < 1 ? 1 : page,
       limit: _asInt(p['limit']) ?? 20,
       total: _asInt(p['total']) ?? 0,
-      totalPages: (_asInt(p['totalPages']) ?? 1) < 1
-          ? 1
-          : _asInt(p['totalPages'])!,
+      totalPages: totalPages < 1 ? 1 : totalPages,
       options: AdminTransactionHistoryOptions(
         types: _strings(o['types']),
         providers: _strings(o['providers']),
         sources: _strings(o['sources']),
         statuses: _strings(o['statuses']),
       ),
+      summary: _asMap(data['summary']),
     );
   }
 
@@ -280,6 +286,7 @@ class AdminTransactionHistoryResult {
   final int total;
   final int totalPages;
   final AdminTransactionHistoryOptions options;
+  final Map<String, dynamic> summary;
 }
 
 class AdminTransactionHistoryOptions {

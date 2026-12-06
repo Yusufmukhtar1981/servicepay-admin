@@ -30,12 +30,14 @@ const Color _amber = Color(0xFFB45309);
 const Color _blue = Color(0xFF1D4ED8);
 
 const String _unknown = 'Unknown';
-const String _notRecorded = 'Not recorded';
+const String _notRecorded = 'Not available in historical record';
 
-String historyMoney(double? value, {String fallback = _unknown}) {
+String historyMoney(double? value, {String fallback = _notRecorded}) {
   if (value == null) return fallback;
   final bool negative = value < 0;
-  final List<String> parts = value.abs().toStringAsFixed(2).split('.');
+  final int places = (value * 100 - (value * 100).round()).abs() > 0.000001 ? 8 : 2;
+  final List<String> parts = value.abs().toStringAsFixed(places).split('.');
+  if (places > 2) parts[1] = parts[1].replaceFirst(RegExp(r'0+$'), '');
   final String whole = parts.first
       .replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
   return '${negative ? '-' : ''}NGN $whole.${parts.last}';
@@ -92,11 +94,13 @@ class AdminTransactionHistorySection extends StatefulWidget {
     this.customerName,
     this.api,
     this.downloader,
+    this.dedicatedDetails = false,
   });
 
   final String? customerId;
   final String? customerName;
   final AdminTransactionHistoryApi? api;
+  final bool dedicatedDetails;
   @visibleForTesting
   final TransactionHistoryCsvDownloader? downloader;
 
@@ -118,6 +122,7 @@ class _AdminTransactionHistorySectionState
   String _type = '';
   String _provider = '';
   String _source = '';
+  String _direction = '';
   String _from = '';
   String _to = '';
   String _sortBy = 'createdAt';
@@ -160,6 +165,7 @@ class _AdminTransactionHistorySectionState
         serviceType: _type,
         provider: _provider,
         source: _source,
+        direction: _direction,
         from: _from,
         to: _to,
         minAmount: _minAmount.text,
@@ -251,6 +257,7 @@ class _AdminTransactionHistorySectionState
       _type = '';
       _provider = '';
       _source = '';
+      _direction = '';
       _from = '';
       _to = '';
       _sortBy = 'createdAt';
@@ -337,7 +344,13 @@ class _AdminTransactionHistorySectionState
   }
 
   Future<void> _open(AdminTransactionHistoryEntry entry) =>
-      showAdminTransactionHistoryDetail(context, api: _api, entry: entry);
+      widget.dedicatedDetails
+          ? Navigator.of(context).push<void>(MaterialPageRoute<void>(
+              builder: (_) => Scaffold(
+                appBar: AppBar(title: const Text('Transaction details')),
+                body: AdminTransactionHistoryDetailDialog(api: _api, entry: entry),
+              )))
+          : showAdminTransactionHistoryDetail(context, api: _api, entry: entry);
 
   @override
   Widget build(BuildContext context) {
@@ -347,6 +360,15 @@ class _AdminTransactionHistorySectionState
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _header(wide),
+          if (_data?.summary.isNotEmpty == true) ...[
+            const SizedBox(height: 12),
+            Wrap(spacing: 16, runSpacing: 8, children: [
+              for (final field in const ['entries', 'successful', 'failed', 'pending', 'reversed', 'cancelled', 'other'])
+                Chip(label: Text('${historyLabel(field)}: ${_data!.summary[field] ?? 0}')),
+            ]),
+            Text('Recorded entry value (non-additive): ${historyMoney((_data!.summary['recordedValue'] as num?)?.toDouble())}'),
+            const Text('Customer record entries include both sides of transfers. This value is not company revenue or certified wallet movement.'),
+          ],
           const SizedBox(height: 12),
           _filters(c.maxWidth),
           const SizedBox(height: 12),
@@ -485,6 +507,8 @@ class _AdminTransactionHistorySectionState
         _dropdown('Source', _source, _options.sources,
             (String v) => _source = v, w,
             allLabel: 'All sources'),
+        _dropdown('Direction', _direction, const ['CREDIT', 'DEBIT', 'UNKNOWN'],
+            (String v) => _direction = v, w, allLabel: 'All directions'),
         SizedBox(
           width: w,
           child: OutlinedButton.icon(

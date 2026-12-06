@@ -64,6 +64,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       icon: Icons.people_alt_rounded,
       items: [
         _FintechItem('Customer 360', Icons.person_search_outlined),
+        _FintechItem('Customer Records', Icons.folder_shared_outlined),
+        _FintechItem('Official Records Requests', Icons.gavel_outlined),
         _FintechItem('Customers', Icons.people_alt_outlined),
         _FintechItem('KYC Management', Icons.verified_user_outlined),
         _FintechItem('KYB / Business Verification', Icons.business_outlined),
@@ -96,6 +98,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       icon: Icons.payments_rounded,
       items: [
         _FintechItem('All Transactions', Icons.receipt_long_outlined),
+        _FintechItem('Transaction Intelligence', Icons.manage_search_outlined),
         _FintechItem('ServicePay Transfers', Icons.swap_horiz_outlined),
         _FintechItem('Bank Transfers', Icons.account_balance_outlined),
         _FintechItem('Withdrawals', Icons.outbox_outlined),
@@ -336,6 +339,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           children: [
             _topBar(),
             _navigationBar(),
+            if (_marketplaceAccess != null)
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Wrap(spacing: 12, children: [
+                  if (_marketplaceAccess!.isHeadOffice)
+                    TextButton.icon(onPressed: () => _moduleInfo('Transaction Intelligence'),
+                      icon: const Icon(Icons.manage_search), label: const Text('Transaction Intelligence')),
+                  if (_marketplaceAccess!.isHeadOffice)
+                    TextButton.icon(onPressed: () => _moduleInfo('Customer Records'),
+                      icon: const Icon(Icons.folder_shared_outlined), label: const Text('Customer Records')),
+                  if (_marketplaceAccess!.isHeadOffice)
+                    TextButton.icon(onPressed: () => _moduleInfo('Official Records Requests'),
+                      icon: const Icon(Icons.gavel_outlined), label: const Text('Official Records Requests')),
+                ])),
             if (_marketplaceAccess != null &&
                 canViewMarketplace(_marketplaceAccess!))
               Align(
@@ -569,6 +585,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             title: section.title,
             icon: section.icon,
             items: section.items.where((item) {
+              if (const ['Official Records Requests', 'Transaction Intelligence', 'Customer Records']
+                  .contains(item.title) && _marketplaceAccess?.isHeadOffice != true) { return false; }
               if (q.isEmpty) return true;
               return item.title.toLowerCase().contains(q) ||
                   section.title.toLowerCase().contains(q);
@@ -916,7 +934,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
     final linkedScreen = fintechScreenForTitle(
       title,
-      access: widget.initialAccess,
+      access: _marketplaceAccess ?? widget.initialAccess,
     );
 
     if (linkedScreen != null) {

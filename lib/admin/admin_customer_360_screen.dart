@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'admin_customer_360_api.dart';
+import 'central_customer_records_screen.dart';
 import 'admin_permissions.dart';
 import 'account_security_recovery.dart';
 import 'customer_profile_admin.dart';
@@ -433,6 +434,13 @@ class _AdminCustomer360ScreenState extends State<AdminCustomer360Screen> {
       const SizedBox(height: 18),
       _profileHeader(profile),
       if (_isCustomer(profile)) _profileActions(profile),
+      if (_isCustomer(profile) && _access?.isHeadOffice == true)
+        Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+          key: const Key('customer-central-records'),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => CentralCustomerRecordsScreen(customerId: _selectedId ?? _profileCustomerId(profile)))),
+          icon: const Icon(Icons.folder_shared_outlined),
+          label: const Text('Customer Records and Statements'))),
       const SizedBox(height: 14),
       if (_isRecoveryHeadOffice() && _isCustomer(profile))
         AccountSecurityRecovery(

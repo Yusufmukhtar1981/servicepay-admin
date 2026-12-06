@@ -212,7 +212,7 @@ void main() {
     expect(find.text('ADJ-1'), findsOneWidget);
     // Null fee and empty total are unknown, never zero.
     expect(find.text('NGN 0.00'), findsNothing);
-    expect(find.text('Unknown'), findsWidgets);
+    expect(find.text('Not available in historical record'), findsWidgets);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
 
@@ -234,7 +234,7 @@ void main() {
     await _pump(tester, AdminTransactionHistorySection(api: api),
         size: const Size(320, 2400));
     expect(find.text('Amount unknown'), findsOneWidget);
-    expect(find.text('Balance after: Not recorded'), findsOneWidget);
+    expect(find.text('Balance after: Not available in historical record'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

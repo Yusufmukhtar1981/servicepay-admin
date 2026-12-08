@@ -144,6 +144,178 @@ class ProviderCapabilities {
   static bool? _reportedBoolean(dynamic value) => value is bool ? value : null;
 }
 
+@immutable
+class VirtualAccountProviderItem {
+  const VirtualAccountProviderItem({
+    required this.provider,
+    required this.displayName,
+    required this.priority,
+    required this.roleLabel,
+    required this.enabled,
+    required this.credentialsConfigured,
+    required this.webhookConfigured,
+    required this.complianceApproved,
+    required this.productionReady,
+    required this.readinessReasons,
+    required this.healthStatus,
+    this.postponed = false,
+    this.customerVisible = false,
+    this.webhookEndpoint,
+    this.webhookProcessedCount = 0,
+    this.webhookFailedCount = 0,
+    this.webhookLastEventAt,
+    this.healthOk,
+    this.healthLatencyMs,
+    this.healthCategory,
+    this.healthCheckedAt,
+    this.updatedAt,
+  });
+
+  final String provider;
+  final String displayName;
+  final int priority;
+  final String roleLabel;
+  final bool enabled;
+  final bool postponed;
+  final bool customerVisible;
+  final bool credentialsConfigured;
+  final bool webhookConfigured;
+  final bool complianceApproved;
+  final bool productionReady;
+  final List<String> readinessReasons;
+  final String healthStatus;
+  final String? webhookEndpoint;
+  final int webhookProcessedCount;
+  final int webhookFailedCount;
+  final String? webhookLastEventAt;
+  final bool? healthOk;
+  final int? healthLatencyMs;
+  final String? healthCategory;
+  final String? healthCheckedAt;
+  final String? updatedAt;
+
+  factory VirtualAccountProviderItem.fromJson(Map<String, dynamic> json) {
+    final Map<String, dynamic> readiness = json['readiness'] is Map
+        ? Map<String, dynamic>.from(json['readiness'] as Map)
+        : const <String, dynamic>{};
+    final Map<String, dynamic> health = json['health'] is Map
+        ? Map<String, dynamic>.from(json['health'] as Map)
+        : const <String, dynamic>{};
+    final Map<String, dynamic> webhook = json['webhook'] is Map
+        ? Map<String, dynamic>.from(json['webhook'] as Map)
+        : const <String, dynamic>{};
+    final dynamic rawReasons = readiness['readinessReasons'];
+    return VirtualAccountProviderItem(
+      provider: (json['provider'] ?? '').toString(),
+      displayName: (json['displayName'] ?? json['provider'] ?? '').toString(),
+      priority: int.tryParse(json['priority'].toString()) ?? 0,
+      roleLabel: (json['roleLabel'] ?? '').toString(),
+      enabled: json['enabled'] == true,
+      postponed: json['postponed'] == true,
+      customerVisible: json['customerVisible'] == true,
+      credentialsConfigured: readiness['credentialsConfigured'] == true,
+      webhookConfigured: readiness['webhookConfigured'] == true,
+      complianceApproved: readiness['complianceApproved'] == true,
+      productionReady: readiness['productionReady'] == true,
+      readinessReasons: rawReasons is List
+          ? rawReasons.map((dynamic e) => e.toString()).toList(growable: false)
+          : const <String>[],
+      healthStatus: (health['status'] ?? 'UNCHECKED').toString(),
+      webhookEndpoint: webhook['endpoint']?.toString(),
+      webhookProcessedCount: int.tryParse(webhook['processedCount'].toString()) ?? 0,
+      webhookFailedCount: int.tryParse(webhook['failedCount'].toString()) ?? 0,
+      webhookLastEventAt: webhook['lastEventAt']?.toString(),
+      healthOk: health['ok'] is bool ? health['ok'] as bool : null,
+      healthLatencyMs: int.tryParse(health['latencyMs'].toString()),
+      healthCategory: health['category']?.toString(),
+      healthCheckedAt: health['checkedAt']?.toString(),
+      updatedAt: json['updatedAt']?.toString(),
+    );
+  }
+}
+
+@immutable
+class RecentVirtualAccountFunding {
+  const RecentVirtualAccountFunding({
+    required this.id,
+    required this.reference,
+    required this.provider,
+    required this.amount,
+    required this.status,
+    required this.customerName,
+    required this.webhookVerified,
+    this.providerReference,
+    this.createdAt,
+  });
+
+  final String id;
+  final String reference;
+  final String provider;
+  final double amount;
+  final String status;
+  final String customerName;
+  final bool webhookVerified;
+  final String? providerReference;
+  final String? createdAt;
+
+  factory RecentVirtualAccountFunding.fromJson(Map<String, dynamic> json) {
+    return RecentVirtualAccountFunding(
+      id: (json['id'] ?? '').toString(),
+      reference: (json['reference'] ?? '').toString(),
+      provider: (json['provider'] ?? 'SECUREWAVENG').toString(),
+      amount: double.tryParse(json['amount'].toString()) ?? 0.0,
+      status: (json['status'] ?? 'SUCCESSFUL').toString(),
+      customerName: (json['customerName'] ?? 'Customer').toString(),
+      webhookVerified: json['webhookVerified'] == true,
+      providerReference: json['providerReference']?.toString(),
+      createdAt: json['createdAt']?.toString(),
+    );
+  }
+}
+
+@immutable
+class VirtualAccountProvidersOverview {
+  const VirtualAccountProvidersOverview({
+    required this.priorityOrder,
+    required this.providers,
+    this.recentFundingTransactions = const <RecentVirtualAccountFunding>[],
+    this.updatedAt,
+  });
+
+  final List<String> priorityOrder;
+  final List<VirtualAccountProviderItem> providers;
+  final List<RecentVirtualAccountFunding> recentFundingTransactions;
+  final String? updatedAt;
+
+  factory VirtualAccountProvidersOverview.fromJson(Map<String, dynamic> json) {
+    final dynamic rawOrder = json['priorityOrder'];
+    final dynamic rawProviders = json['providers'];
+    final dynamic rawRecent = json['recentFundingTransactions'];
+    return VirtualAccountProvidersOverview(
+      priorityOrder: rawOrder is List
+          ? rawOrder.map((dynamic e) => e.toString()).toList(growable: false)
+          : const <String>[],
+      providers: rawProviders is List
+          ? rawProviders
+              .whereType<Map>()
+              .map((Map item) => VirtualAccountProviderItem.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ))
+              .toList(growable: false)
+          : const <VirtualAccountProviderItem>[],
+      recentFundingTransactions: rawRecent is List
+          ? rawRecent
+              .whereType<Map>()
+              .map((Map item) => RecentVirtualAccountFunding.fromJson(
+                    Map<String, dynamic>.from(item),
+                  ))
+              .toList(growable: false)
+          : const <RecentVirtualAccountFunding>[],
+      updatedAt: json['updatedAt']?.toString(),
+    );
+  }
+}
+
 class ProviderManagementApi {
   ProviderManagementApi({http.Client? client, String? baseUrl})
       : _client = client ?? http.Client(),
@@ -155,17 +327,23 @@ class ProviderManagementApi {
   );
   static const String _resource =
       '/admin/fintech-operations/provider-management';
+  static const String _vaResource =
+      '/admin/fintech-operations/virtual-account-providers';
 
   final http.Client _client;
   final String baseUrl;
 
-  Uri get _resourceUri {
+  Uri _buildUri(String path) {
     final String normalizedBase = baseUrl.replaceFirst(RegExp(r'/+$'), '');
-    final Uri configuredUri = Uri.parse('$normalizedBase$_resource');
+    final Uri configuredUri = Uri.parse('$normalizedBase$path');
     return configuredUri.hasScheme
         ? configuredUri
         : Uri.base.resolveUri(configuredUri);
   }
+
+  Uri get _resourceUri => _buildUri(_resource);
+  Uri get _vaResourceUri => _buildUri(_vaResource);
+  Uri get _vaHealthUri => _buildUri('$_vaResource/health-check');
 
   Future<Map<String, String>> _headers() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
@@ -274,6 +452,81 @@ class ProviderManagementApi {
     if (decoded is! Map || decoded['success'] != true) {
       throw Exception(_message(decoded, 'Provider update was not confirmed.'));
     }
+  }
+
+  Future<VirtualAccountProvidersOverview?> loadVirtualAccountProviders() async {
+    final http.Response response = await _client.get(
+      _vaResourceUri,
+      headers: await _headers(),
+    );
+    if (response.statusCode == 404) {
+      return null;
+    }
+    final dynamic decoded = _decode(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        _message(decoded, 'Unable to load virtual account providers.'),
+      );
+    }
+    if (decoded is! Map ||
+        decoded['success'] != true ||
+        decoded['data'] is! Map) {
+      return null;
+    }
+    return VirtualAccountProvidersOverview.fromJson(
+      Map<String, dynamic>.from(decoded['data'] as Map),
+    );
+  }
+
+  Future<VirtualAccountProvidersOverview> updateVirtualAccountProviders({
+    Map<String, Map<String, bool>>? providers,
+    List<String>? priorityOrder,
+    String? reason,
+  }) async {
+    final Map<String, dynamic> body = <String, dynamic>{
+      if (providers != null) 'providers': providers,
+      if (priorityOrder != null) 'priorityOrder': priorityOrder,
+      if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+    };
+    final http.Response response = await _client.patch(
+      _vaResourceUri,
+      headers: await _headers(),
+      body: jsonEncode(body),
+    );
+    final dynamic decoded = _decode(response.body);
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        decoded is! Map ||
+        decoded['success'] != true ||
+        decoded['data'] is! Map) {
+      throw Exception(
+        _message(decoded, 'Unable to update virtual account providers.'),
+      );
+    }
+    return VirtualAccountProvidersOverview.fromJson(
+      Map<String, dynamic>.from(decoded['data'] as Map),
+    );
+  }
+
+  Future<VirtualAccountProvidersOverview> checkVirtualAccountProvidersHealth() async {
+    final http.Response response = await _client.post(
+      _vaHealthUri,
+      headers: await _headers(),
+      body: jsonEncode(const <String, dynamic>{}),
+    );
+    final dynamic decoded = _decode(response.body);
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        decoded is! Map ||
+        decoded['success'] != true ||
+        decoded['data'] is! Map) {
+      throw Exception(
+        _message(decoded, 'Unable to run virtual account provider health check.'),
+      );
+    }
+    return VirtualAccountProvidersOverview.fromJson(
+      Map<String, dynamic>.from(decoded['data'] as Map),
+    );
   }
 
   dynamic _decode(String body) {

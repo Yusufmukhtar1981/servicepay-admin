@@ -47,7 +47,9 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
   late final ProviderManagementApi _api = widget.api ?? ProviderManagementApi();
 
   List<ProviderService> _services = <ProviderService>[];
+  VirtualAccountProvidersOverview? _vaOverview;
   bool _loading = true;
+  bool _vaBusy = false;
   String? _error;
   final Set<String> _saving = <String>{};
 
@@ -64,9 +66,16 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
     });
     try {
       final List<ProviderService> services = await _api.loadServices();
+      VirtualAccountProvidersOverview? vaOverview;
+      try {
+        vaOverview = await _api.loadVirtualAccountProviders();
+      } catch (_) {
+        vaOverview = null;
+      }
       if (!mounted) return;
       setState(() {
         _services = services;
+        _vaOverview = vaOverview;
         _loading = false;
       });
     } catch (error) {
@@ -75,6 +84,117 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
         _error = _cleanError(error);
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _toggleVirtualAccountProvider(
+    VirtualAccountProviderItem item,
+    bool enabled,
+  ) async {
+    if (!enabled) {
+      final bool confirmed = await _confirmDisableProvider(
+        item.displayName,
+        'Virtual Accounts',
+      );
+      if (!confirmed || !mounted) return;
+    }
+    setState(() => _vaBusy = true);
+    try {
+      final VirtualAccountProvidersOverview updated =
+          await _api.updateVirtualAccountProviders(
+        providers: <String, Map<String, bool>>{
+          item.provider: <String, bool>{'enabled': enabled},
+        },
+        reason: enabled
+            ? 'Enabled ${item.displayName} virtual account provider'
+            : 'Disabled ${item.displayName} virtual account provider',
+      );
+      if (!mounted) return;
+      setState(() {
+        _vaOverview = updated;
+        _vaBusy = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${item.displayName} ${enabled ? 'enabled' : 'disabled'} for virtual accounts.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _vaBusy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_cleanError(error)),
+          backgroundColor: const Color(0xFF9A3028),
+        ),
+      );
+    }
+  }
+
+  Future<void> _moveVirtualAccountProviderPriority(int index, int delta) async {
+    final VirtualAccountProvidersOverview? overview = _vaOverview;
+    if (overview == null) return;
+    final int target = index + delta;
+    if (target < 0 || target >= overview.priorityOrder.length) return;
+    final List<String> nextOrder = List<String>.from(overview.priorityOrder);
+    final String moved = nextOrder.removeAt(index);
+    nextOrder.insert(target, moved);
+
+    setState(() => _vaBusy = true);
+    try {
+      final VirtualAccountProvidersOverview updated =
+          await _api.updateVirtualAccountProviders(
+        priorityOrder: nextOrder,
+        reason: 'Updated virtual account provider priority order',
+      );
+      if (!mounted) return;
+      setState(() {
+        _vaOverview = updated;
+        _vaBusy = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Virtual account provider priority updated.'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _vaBusy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_cleanError(error)),
+          backgroundColor: const Color(0xFF9A3028),
+        ),
+      );
+    }
+  }
+
+  Future<void> _runVirtualAccountHealthCheck() async {
+    setState(() => _vaBusy = true);
+    try {
+      final VirtualAccountProvidersOverview updated =
+          await _api.checkVirtualAccountProvidersHealth();
+      if (!mounted) return;
+      setState(() {
+        _vaOverview = updated;
+        _vaBusy = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Virtual account provider health check completed.'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _vaBusy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(_cleanError(error)),
+          backgroundColor: const Color(0xFF9A3028),
+        ),
+      );
     }
   }
 
@@ -320,6 +440,13 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
               SliverToBoxAdapter(child: _header()),
               if (_error != null)
                 SliverToBoxAdapter(child: _errorPanel(_error!)),
+              if (!_loading && _vaOverview != null)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                  sliver: SliverToBoxAdapter(
+                    child: _virtualAccountProvidersCard(_vaOverview!),
+                  ),
+                ),
               if (_loading)
                 SliverToBoxAdapter(child: _loadingPanel())
               else if (_error == null && _services.isEmpty)
@@ -964,6 +1091,307 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
         ),
       ),
     );
+  }
+
+  Widget _virtualAccountProvidersCard(VirtualAccountProvidersOverview overview) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFDCE5DD)),
+      ),
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Virtual Account Providers',
+                      style: TextStyle(
+                        color: _ink,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Configure primary and backup NGN virtual account routing, priority order, and live provider health.',
+                      style: TextStyle(
+                        color: Color(0xFF53635A),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                key: const Key('va_health_check_button'),
+                onPressed: _vaBusy ? null : _runVirtualAccountHealthCheck,
+                icon: const Icon(Icons.monitor_heart_outlined, size: 16),
+                label: const Text('Health Check'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          for (int i = 0; i < overview.providers.length; i++) ...<Widget>[
+            _virtualAccountProviderRow(
+              overview.providers[i],
+              index: i,
+              total: overview.providers.length,
+            ),
+            if (i < overview.providers.length - 1) const SizedBox(height: 10),
+          ],
+          if (overview.recentFundingTransactions.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 16),
+            const Divider(height: 1, color: Color(0xFFE1E8E2)),
+            const SizedBox(height: 12),
+            const Text(
+              'Recent Virtual Account Funding Transactions',
+              style: TextStyle(
+                color: _ink,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final RecentVirtualAccountFunding tx
+                in overview.recentFundingTransactions.take(8))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF8FAF8),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE6ECE7)),
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      _pill(
+                        tx.provider,
+                        const Color(0xFFE5F2E8),
+                        _green,
+                        Icons.account_balance_outlined,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              tx.customerName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: _ink,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              tx.reference,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFF53635A),
+                                fontSize: 10,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: <Widget>[
+                          Text(
+                            '₦${tx.amount.toStringAsFixed(2)}',
+                            style: const TextStyle(
+                              color: _green,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            tx.webhookVerified ? 'Verified • ${tx.status}' : tx.status,
+                            style: const TextStyle(
+                              color: Color(0xFF53635A),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _virtualAccountProviderRow(
+    VirtualAccountProviderItem item, {
+    required int index,
+    required int total,
+  }) {
+    return Container(
+      key: Key('va_provider_row_${item.provider}'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF8FAF8),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE1E8E2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              _pill(
+                '#${item.priority} ${item.roleLabel}',
+                item.priority == 1
+                    ? const Color(0xFFE5F2E8)
+                    : const Color(0xFFEBF0F5),
+                item.priority == 1 ? _green : const Color(0xFF284B6E),
+                Icons.layers_outlined,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  item.displayName,
+                  style: const TextStyle(
+                    color: _ink,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              _vaHealthBadge(item),
+              const SizedBox(width: 8),
+              IconButton(
+                key: Key('va_move_up_${item.provider}'),
+                tooltip: 'Move up priority',
+                onPressed: _vaBusy || index == 0
+                    ? null
+                    : () => _moveVirtualAccountProviderPriority(index, -1),
+                icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+              ),
+              IconButton(
+                key: Key('va_move_down_${item.provider}'),
+                tooltip: 'Move down priority',
+                onPressed: _vaBusy || index >= total - 1
+                    ? null
+                    : () => _moveVirtualAccountProviderPriority(index, 1),
+                icon: const Icon(Icons.arrow_downward_rounded, size: 18),
+              ),
+              Switch(
+                key: Key('va_toggle_${item.provider}'),
+                value: item.enabled,
+                activeThumbColor: _green,
+                onChanged: _vaBusy
+                    ? null
+                    : (bool value) => _toggleVirtualAccountProvider(item, value),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              _vaReadinessChip('Credentials', item.credentialsConfigured),
+              _vaReadinessChip('Webhook', item.webhookConfigured),
+              _vaReadinessChip('Compliance Approved', item.complianceApproved),
+              _vaReadinessChip(
+                item.postponed ? 'Postponed' : 'Customer Visible',
+                item.customerVisible,
+              ),
+              if (item.healthLatencyMs != null)
+                _vaReadinessChip('${item.healthLatencyMs} ms', item.healthOk == true),
+            ],
+          ),
+          if (item.webhookEndpoint != null) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              'Webhook: ${item.webhookEndpoint} • ${item.webhookProcessedCount} processed, ${item.webhookFailedCount} failed',
+              style: const TextStyle(
+                color: Color(0xFF53635A),
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          if (item.postponed) ...<Widget>[
+            const SizedBox(height: 6),
+            const Text(
+              'Postponed until future phase — kept disabled and hidden from customer selection.',
+              style: TextStyle(
+                color: Color(0xFF6B5A2C),
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          if (item.readinessReasons.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 8),
+            Text(
+              item.readinessReasons.join(' '),
+              style: const TextStyle(
+                color: Color(0xFF7A4B12),
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _vaReadinessChip(String label, bool ok) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: ok ? const Color(0xFFE5F2E8) : const Color(0xFFF6ECE8),
+          borderRadius: BorderRadius.circular(7),
+        ),
+        child: Text(
+          '$label: ${ok ? 'Ready' : 'Pending'}',
+          style: TextStyle(
+            color: ok ? _green : const Color(0xFF8C3B2B),
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      );
+
+  Widget _vaHealthBadge(VirtualAccountProviderItem item) {
+    final String status = item.healthStatus.toUpperCase();
+    final Color bg;
+    final Color fg;
+    final IconData icon;
+    if (status == 'HEALTHY') {
+      bg = const Color(0xFFE5F2E8);
+      fg = _green;
+      icon = Icons.check_circle_outline;
+    } else if (status == 'DEGRADED') {
+      bg = const Color(0xFFFCE9E7);
+      fg = const Color(0xFF9A3028);
+      icon = Icons.error_outline;
+    } else {
+      bg = const Color(0xFFECEFED);
+      fg = const Color(0xFF53635A);
+      icon = Icons.help_outline;
+    }
+    return _pill(status, bg, fg, icon);
   }
 
   Widget _pill(

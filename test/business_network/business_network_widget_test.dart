@@ -80,20 +80,16 @@ void main() {
     client.close();
   });
 
-  testWidgets('Merchant funding minimum saves only the audited revisioned policy',
+  testWidgets('Business Network settings omits removed Merchant funding minimum form',
       (tester) async {
-    Map<String, dynamic>? saved;
     final client = MockClient((request) async {
       expect(request.url.path, '/api/business-network/admin/settings');
-      if (request.method == 'PUT') {
-        saved = Map<String, dynamic>.from(jsonDecode(request.body) as Map);
-      }
       return http.Response(jsonEncode({
         'success': true,
         'data': {
           'categories': ['Retail'], 'features': {},
-          'revision': saved == null ? 7 : 8,
-          'merchantMinimumFundingKobo': saved?['merchantMinimumFundingKobo'] ?? 5000000,
+          'revision': 7,
+          'merchantMinimumFundingKobo': 10000,
         },
       }), 200);
     });
@@ -104,23 +100,10 @@ void main() {
         baseUrl: 'https://example.invalid/api'),
     )));
     await tester.pumpAndSettle();
-    final amount = find.byWidgetPredicate((widget) => widget is TextField &&
-      widget.decoration?.labelText == 'Merchant minimum (NGN)');
-    final reason = find.byWidgetPredicate((widget) => widget is TextField &&
-      widget.decoration?.labelText == 'Required change reason');
-    await _scrollToBusinessElement(tester, amount);
-    expect(tester.widget<TextField>(amount).controller?.text, '50000.00');
-    await tester.enterText(amount, '60000.00');
-    await tester.enterText(reason, 'Approved policy fixture');
-    tester.testTextInput.hide();
-    await _scrollToBusinessElement(tester, find.text('Save Merchant minimum'));
-    await tester.tap(find.text('Save Merchant minimum'));
-    await tester.pumpAndSettle();
-    expect(saved, {
-      'merchantMinimumFundingKobo': 6000000,
-      'revision': 7, 'reason': 'Approved policy fixture',
-    });
-    expect(find.text('Merchant funding minimum saved.'), findsOneWidget);
+    expect(find.text('Save categories'), findsOneWidget);
+    expect(find.text('Merchant wallet funding'), findsNothing);
+    expect(find.text('Save Merchant minimum'), findsNothing);
+    expect(find.textContaining('50000'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     client.close();
   });

@@ -1296,7 +1296,7 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
               Switch(
                 key: Key('va_toggle_${item.provider}'),
                 value: item.enabled,
-                activeThumbColor: _green,
+                activeColor: _green,
                 onChanged: _vaBusy
                     ? null
                     : (bool value) => _toggleVirtualAccountProvider(item, value),

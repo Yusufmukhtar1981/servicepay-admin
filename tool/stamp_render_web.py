@@ -20,6 +20,17 @@ def stamp(directory, component, commit):
     )
     if len(loader.findall(html)) != 1:
         raise ValueError("Expected exactly one Flutter bootstrap script")
+    main_path = root / "main.dart.js"
+    main_hash = hashlib.sha256(main_path.read_bytes()).hexdigest()
+    versioned_main = f"main.{main_hash}.dart.js"
+    (root / versioned_main).write_bytes(main_path.read_bytes())
+    bootstrap_path = root / "flutter_bootstrap.js"
+    bootstrap_text = bootstrap_path.read_text()
+    entrypoint = re.compile(r'("mainJsPath"\s*:\s*)"main\.dart\.js"')
+    if len(entrypoint.findall(bootstrap_text)) == 1:
+        bootstrap_path.write_text(
+            entrypoint.sub(lambda m: m.group(1) + json.dumps(versioned_main), bootstrap_text)
+        )
     replacement = """
 <script>
 window.SERVICEPAY_BUILD_VERSION = __COMMIT_JSON__;

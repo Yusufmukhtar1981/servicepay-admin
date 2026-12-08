@@ -455,9 +455,19 @@ class ProviderManagementApi {
   }
 
   Future<VirtualAccountProvidersOverview?> loadVirtualAccountProviders() async {
+    final Uri freshUri = _vaResourceUri.replace(
+      queryParameters: <String, String>{
+        ..._vaResourceUri.queryParameters,
+        '_ts': DateTime.now().millisecondsSinceEpoch.toString(),
+      },
+    );
+    final Map<String, String> headers = <String, String>{
+      ...await _headers(),
+      'Cache-Control': 'no-cache',
+    };
     final http.Response response = await _client.get(
-      _vaResourceUri,
-      headers: await _headers(),
+      freshUri,
+      headers: headers,
     );
     if (response.statusCode == 404) {
       return null;

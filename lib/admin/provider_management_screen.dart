@@ -66,30 +66,37 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
       _error = null;
       _vaError = null;
     });
-    try {
-      final List<ProviderService> services = await _api.loadServices();
-      VirtualAccountProvidersOverview? vaOverview;
-      String? vaError;
-      try {
-        vaOverview = await _api.loadVirtualAccountProviders();
-      } catch (error) {
-        vaOverview = null;
-        vaError = _cleanError(error);
-      }
-      if (!mounted) return;
-      setState(() {
-        _services = services;
-        _vaOverview = vaOverview;
-        _vaError = vaError;
-        _loading = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _error = _cleanError(error);
-        _loading = false;
-      });
-    }
+    List<ProviderService> services = _services;
+    String? servicesError;
+    VirtualAccountProvidersOverview? vaOverview;
+    String? vaError;
+
+    await Future.wait<void>(<Future<void>>[
+      () async {
+        try {
+          services = await _api.loadServices();
+        } catch (error) {
+          servicesError = _cleanError(error);
+        }
+      }(),
+      () async {
+        try {
+          vaOverview = await _api.loadVirtualAccountProviders();
+        } catch (error) {
+          vaOverview = null;
+          vaError = _cleanError(error);
+        }
+      }(),
+    ]);
+
+    if (!mounted) return;
+    setState(() {
+      _services = services;
+      _error = servicesError;
+      _vaOverview = vaOverview;
+      _vaError = vaError;
+      _loading = false;
+    });
   }
 
   Future<void> _toggleVirtualAccountProvider(
@@ -1310,6 +1317,16 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
                   fontWeight: FontWeight.w800,
                 ),
               ),
+              _pill(
+                item.enabled ? 'ENABLED' : 'DISABLED',
+                item.enabled
+                    ? const Color(0xFFE5F2E8)
+                    : const Color(0xFFF0F1EF),
+                item.enabled ? _green : const Color(0xFF69766E),
+                item.enabled
+                    ? Icons.toggle_on_outlined
+                    : Icons.toggle_off_outlined,
+              ),
               _vaHealthBadge(item),
               IconButton(
                 key: Key('va_move_up_${item.provider}'),
@@ -1345,10 +1362,7 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
               _vaReadinessChip('Credentials', item.credentialsConfigured),
               _vaReadinessChip('Webhook', item.webhookConfigured),
               _vaReadinessChip('Compliance Approved', item.complianceApproved),
-              _vaReadinessChip(
-                item.postponed ? 'Postponed' : 'Customer Visible',
-                item.customerVisible,
-              ),
+              _vaVisibilityChip(item),
               if (item.healthLatencyMs != null)
                 _vaReadinessChip('${item.healthLatencyMs} ms', item.healthOk == true),
             ],
@@ -1406,6 +1420,31 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
           ),
         ),
       );
+
+  Widget _vaVisibilityChip(VirtualAccountProviderItem item) {
+    final String label = item.postponed
+        ? 'Customer Visible: Postponed'
+        : (item.customerVisible
+            ? 'Customer Visible: Yes'
+            : 'Customer Visible: Hidden');
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: item.customerVisible
+            ? const Color(0xFFE5F2E8)
+            : const Color(0xFFF0F1EF),
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: item.customerVisible ? _green : const Color(0xFF53635A),
+          fontSize: 10,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
 
   Widget _vaHealthBadge(VirtualAccountProviderItem item) {
     final String status = item.healthStatus.toUpperCase();

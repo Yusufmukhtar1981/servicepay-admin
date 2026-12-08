@@ -33,6 +33,7 @@ import 'admin_customer_360_screen.dart';
 import 'admin_privacy_requests_screen.dart';
 import 'central_customer_records_screen.dart';
 import 'official_records_requests_screen.dart';
+import 'provider_management_screen.dart';
 // AUTO-GENERATED SAFE REGISTRY.
 // Generated only from ServicePay strict verified screens.
 // Do not manually add unverified screens here.
@@ -150,6 +151,9 @@ Widget? fintechScreenForTitle(String title, {AdminAccess? access}) {
       return StaffManagementScreen();
     case 'Service Pricing':
       return AdminDataPricingScreen();
+    case 'Provider Management':
+    case 'Payment Providers':
+      return const ProviderManagementScreen();
     case 'Staff Management':
       return StaffManagementScreen(role: access?.role ?? '');
     case 'Wallet Funding':

@@ -48,6 +48,7 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
 
   List<ProviderService> _services = <ProviderService>[];
   VirtualAccountProvidersOverview? _vaOverview;
+  String? _vaError;
   bool _loading = true;
   bool _vaBusy = false;
   String? _error;
@@ -63,19 +64,23 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
     setState(() {
       _loading = true;
       _error = null;
+      _vaError = null;
     });
     try {
       final List<ProviderService> services = await _api.loadServices();
       VirtualAccountProvidersOverview? vaOverview;
+      String? vaError;
       try {
         vaOverview = await _api.loadVirtualAccountProviders();
-      } catch (_) {
+      } catch (error) {
         vaOverview = null;
+        vaError = _cleanError(error);
       }
       if (!mounted) return;
       setState(() {
         _services = services;
         _vaOverview = vaOverview;
+        _vaError = vaError;
         _loading = false;
       });
     } catch (error) {
@@ -445,6 +450,36 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                   sliver: SliverToBoxAdapter(
                     child: _virtualAccountProvidersCard(_vaOverview!),
+                  ),
+                )
+              else if (!_loading && _vaError != null)
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                  sliver: SliverToBoxAdapter(
+                    child: Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFEFEC),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFEBC6BF)),
+                      ),
+                      child: Row(
+                        children: <Widget>[
+                          const Icon(Icons.error_outline, color: Color(0xFF9A3028)),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Virtual Account Providers could not load: $_vaError',
+                              style: const TextStyle(color: _ink, fontSize: 12),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _load,
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               if (_loading)
@@ -1254,7 +1289,10 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: <Widget>[
               _pill(
                 '#${item.priority} ${item.roleLabel}',
@@ -1264,19 +1302,15 @@ class _ProviderManagementScreenState extends State<ProviderManagementScreen> {
                 item.priority == 1 ? _green : const Color(0xFF284B6E),
                 Icons.layers_outlined,
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  item.displayName,
-                  style: const TextStyle(
-                    color: _ink,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                  ),
+              Text(
+                item.displayName,
+                style: const TextStyle(
+                  color: _ink,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
               _vaHealthBadge(item),
-              const SizedBox(width: 8),
               IconButton(
                 key: Key('va_move_up_${item.provider}'),
                 tooltip: 'Move up priority',

@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:servicepay_app/admin/fintech_screen_registry.dart';
 import 'package:servicepay_app/admin/provider_management_api.dart';
 import 'package:servicepay_app/admin/provider_management_screen.dart';
 
@@ -142,5 +143,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(healthChecksCalled, 1);
     expect(find.text('HEALTHY'), findsNWidgets(3));
+  });
+
+  test(
+      'Dashboard registry maps Provider Management and Payment Providers to ProviderManagementScreen',
+      () {
+    expect(
+      fintechScreenForTitle('Provider Management'),
+      isA<ProviderManagementScreen>(),
+    );
+    expect(
+      fintechScreenForTitle('Payment Providers'),
+      isA<ProviderManagementScreen>(),
+    );
   });
 }

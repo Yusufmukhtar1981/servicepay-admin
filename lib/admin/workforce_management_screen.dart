@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'admin_api_configuration.dart';
+import 'admin_control_center_download.dart';
 
 class WorkforceManagementScreen extends StatefulWidget {
   const WorkforceManagementScreen({super.key});
@@ -31,7 +32,10 @@ class _WorkforceManagementScreenState extends State<WorkforceManagementScreen>
   String _search = '';
   final String _periodMonth =
       '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}';
+  String? _exportedCsvRaw;
   String? _exportedCsvPreview;
+  int _exportedCsvRowCount = 0;
+  String? _reportError;
   bool _exportingCsv = false;
 
   List<String> _zones = <String>[];
@@ -1023,60 +1027,176 @@ class _WorkforceManagementScreenState extends State<WorkforceManagementScreen>
         ],
       );
 
-  Widget _buildReportsTab() => ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _dateFilterBar(),
-          const SizedBox(height: 14),
-          _card(
-            'Workforce Performance CSV Report',
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Exports real production data: Staff ID, Full Name, Role, Zone, State, LGA, Customer Registrations, Verified Customers, Active/Inactive Customers, Successful & Failed/Reversed Transactions, Volume, Revenue, Retention %, and KPI Score.',
-                  style: TextStyle(color: _muted),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: [
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: _forestDark),
-                      icon: _exportingCsv
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                            )
-                          : const Icon(Icons.download_rounded),
-                      label: const Text('Generate & Copy CSV Report'),
-                      onPressed: _exportingCsv ? null : _exportCsvReport,
-                    ),
-                  ],
-                ),
-                if (_exportedCsvPreview != null) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: _surface,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFFCBD5E1)),
-                    ),
-                    child: SelectableText(
-                      _exportedCsvPreview!,
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
-                    ),
+  Widget _buildReportsTab() {
+    final Map<String, dynamic> totals = Map<String, dynamic>.from(
+      _performance['totals'] as Map? ?? <String, dynamic>{},
+    );
+    final List<Map<String, dynamic>> rows =
+        _asMaps(_performance['staffPerformance']);
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        _dateFilterBar(),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            _kpi('Total Staff Records', '${rows.length}'),
+            _kpi('Customer Registrations', '${totals['customerRegistrations'] ?? 0}'),
+            _kpi('Verified Customers', '${totals['verifiedCustomers'] ?? 0}'),
+            _kpi('Active Customers', '${totals['activeCustomers'] ?? 0}'),
+            _kpi('Inactive Customers', '${totals['inactiveCustomers'] ?? 0}'),
+            _kpi('Successful Transactions', '${totals['successfulTransactions'] ?? 0}'),
+            _kpi('Failed & Reversed Tx', '${totals['failedOrReversedTransactions'] ?? 0}'),
+            _kpi('Transaction Volume', _naira(totals['transactionVolume'])),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _card(
+          'Export Workforce Performance Report (CSV)',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Generate a real production CSV file from live ServicePay records or copy the full CSV content to your clipboard.',
+                style: TextStyle(color: _muted),
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(backgroundColor: _forestDark),
+                    icon: _exportingCsv
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.download_rounded),
+                    label: const Text('Generate CSV Report'),
+                    onPressed: _exportingCsv
+                        ? null
+                        : () => _exportCsvReport(downloadFile: true),
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.copy_rounded),
+                    label: const Text('Copy CSV Report'),
+                    onPressed: _exportingCsv ? null : _copyCsvReport,
                   ),
                 ],
+              ),
+              if (_reportError != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Text(
+                    _reportError!,
+                    style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 12),
+                  ),
+                ),
               ],
-            ),
+              if (_exportedCsvPreview != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Generated CSV Preview ($_exportedCsvRowCount staff rows)',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                    color: _forestMid,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: _surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFCBD5E1)),
+                  ),
+                  child: SelectableText(
+                    _exportedCsvPreview!,
+                    style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                  ),
+                ),
+              ],
+            ],
           ),
-        ],
-      );
+        ),
+        const SizedBox(height: 16),
+        _card(
+          'Live Report Preview (${rows.length} Staff Records)',
+          rows.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    'No workforce records match the selected date range and role filter.',
+                    style: TextStyle(color: _muted),
+                  ),
+                )
+              : SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: DataTable(
+                    headingRowColor: WidgetStateProperty.all(const Color(0xFFECFDF5)),
+                    columnSpacing: 16,
+                    columns: const [
+                      DataColumn(label: Text('Staff ID', style: TextStyle(fontWeight: FontWeight.w700))),
+                      DataColumn(label: Text('Full Name', style: TextStyle(fontWeight: FontWeight.w700))),
+                      DataColumn(label: Text('Role', style: TextStyle(fontWeight: FontWeight.w700))),
+                      DataColumn(label: Text('Zone', style: TextStyle(fontWeight: FontWeight.w700))),
+                      DataColumn(label: Text('State', style: TextStyle(fontWeight: FontWeight.w700))),
+                      DataColumn(label: Text('LGA', style: TextStyle(fontWeight: FontWeight.w700))),
+                      DataColumn(label: Text('Regs', style: TextStyle(fontWeight: FontWeight.w700)), numeric: true),
+                      DataColumn(label: Text('Verified', style: TextStyle(fontWeight: FontWeight.w700)), numeric: true),
+                      DataColumn(label: Text('Active', style: TextStyle(fontWeight: FontWeight.w700)), numeric: true),
+                      DataColumn(label: Text('Inactive', style: TextStyle(fontWeight: FontWeight.w700)), numeric: true),
+                      DataColumn(label: Text('Success Tx', style: TextStyle(fontWeight: FontWeight.w700)), numeric: true),
+                      DataColumn(label: Text('Failed/Rev', style: TextStyle(fontWeight: FontWeight.w700)), numeric: true),
+                      DataColumn(label: Text('Volume', style: TextStyle(fontWeight: FontWeight.w700)), numeric: true),
+                      DataColumn(label: Text('Score', style: TextStyle(fontWeight: FontWeight.w700)), numeric: true),
+                    ],
+                    rows: rows.map((r) {
+                      final Map<String, dynamic> m = Map<String, dynamic>.from(
+                        r['metrics'] as Map? ?? <String, dynamic>{},
+                      );
+                      return DataRow(
+                        cells: [
+                          DataCell(Text('${r['staffId'] ?? '-'}')),
+                          DataCell(Text('${r['fullName'] ?? '-'}')),
+                          DataCell(Text('${r['displayRole'] ?? r['role'] ?? '-'}')),
+                          DataCell(Text('${r['zone'] ?? '-'}')),
+                          DataCell(Text('${r['state'] ?? '-'}')),
+                          DataCell(Text('${r['lga'] ?? '-'}')),
+                          DataCell(Text('${m['customerRegistrations'] ?? 0}')),
+                          DataCell(Text('${m['verifiedCustomers'] ?? 0}')),
+                          DataCell(Text('${m['activeCustomers'] ?? 0}')),
+                          DataCell(Text('${m['inactiveCustomers'] ?? 0}')),
+                          DataCell(Text('${m['successfulTransactions'] ?? 0}')),
+                          DataCell(Text('${m['failedOrReversedTransactions'] ?? 0}')),
+                          DataCell(Text(_naira(m['transactionVolume']))),
+                          DataCell(Text('${r['performanceScore'] ?? 0}%')),
+                        ],
+                      );
+                    }).toList(),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
 
   Widget _buildAuditTab() => ListView(
         padding: const EdgeInsets.all(16),
@@ -1094,32 +1214,67 @@ class _WorkforceManagementScreenState extends State<WorkforceManagementScreen>
                 .toList(),
       );
 
-  Future<void> _exportCsvReport() async {
-    setState(() => _exportingCsv = true);
+  Future<String?> _exportCsvReport({bool downloadFile = true}) async {
+    setState(() {
+      _exportingCsv = true;
+      _reportError = null;
+    });
     try {
       final String tok = await _token();
       final Uri uri = Uri.parse('$_base/admin/workforce/reports/export')
           .replace(queryParameters: _rangeQuery());
       final http.Response res = await http.get(
         uri,
-        headers: <String, String>{'Authorization': 'Bearer $tok'},
+        headers: <String, String>{
+          'Authorization': 'Bearer $tok',
+          'Accept': 'text/csv, text/plain, */*',
+        },
       ).timeout(const Duration(seconds: 30));
       if (res.statusCode != 200) {
-        throw Exception('CSV export failed (${res.statusCode}).');
+        throw Exception('CSV export failed (HTTP ${res.statusCode}).');
       }
-      await Clipboard.setData(ClipboardData(text: res.body));
-      final List<String> lines = res.body.split('\n');
-      if (!mounted) return;
+      final String csvBody = res.body.trim();
+      final List<String> lines = csvBody.isEmpty ? <String>[] : csvBody.split('\n');
+      final int rowCount = lines.length > 1 ? lines.length - 1 : 0;
+
+      if (downloadFile && csvBody.isNotEmpty) {
+        final String filename = 'servicepay-workforce-report-$_preset.csv';
+        await downloadControlCenterCsv(csvBody, filename);
+      }
+
+      if (!mounted) return csvBody;
       setState(() {
-        _exportedCsvPreview = lines.take(12).join('\n') +
-            (lines.length > 12 ? '\n... (${lines.length - 1} staff rows total — full CSV copied to clipboard)' : '');
+        _exportedCsvRaw = csvBody;
+        _exportedCsvRowCount = rowCount;
+        _exportedCsvPreview = lines.isEmpty
+            ? 'No rows returned.'
+            : lines.take(12).join('\n') +
+                (lines.length > 12 ? '\n... ($rowCount staff rows total)' : '');
       });
-      _snack('CSV generated (${lines.length - 1} rows) and copied to clipboard.');
+      if (downloadFile) {
+        _snack('CSV report generated and downloaded ($rowCount staff rows).');
+      }
+      return csvBody;
     } catch (e) {
-      _snack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+      final String msg = e.toString().replaceFirst('Exception: ', '');
+      if (mounted) {
+        setState(() => _reportError = msg);
+        _snack(msg, isError: true);
+      }
+      return null;
     } finally {
       if (mounted) setState(() => _exportingCsv = false);
     }
+  }
+
+  Future<void> _copyCsvReport() async {
+    String? csv = _exportedCsvRaw;
+    if (csv == null || csv.isEmpty) {
+      csv = await _exportCsvReport(downloadFile: false);
+    }
+    if (csv == null || csv.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: csv));
+    _snack('CSV report copied to clipboard ($_exportedCsvRowCount staff rows).');
   }
 
   Future<void> _showEditStaffDialog(Map<String, dynamic> s) async {

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'admin_api_configuration.dart';
@@ -25,10 +26,13 @@ class _WorkforceManagementScreenState extends State<WorkforceManagementScreen>
   String? _error;
 
   String _preset = 'this_month';
+  DateTimeRange? _customRange;
   String _roleFilter = 'ALL';
   String _search = '';
-  String _periodMonth =
+  final String _periodMonth =
       '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}';
+  String? _exportedCsvPreview;
+  bool _exportingCsv = false;
 
   List<String> _zones = <String>[];
   List<Map<String, dynamic>> _statesDir = <Map<String, dynamic>>[];
@@ -114,16 +118,25 @@ class _WorkforceManagementScreenState extends State<WorkforceManagementScreen>
     return raw.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
   }
 
+  String _fmtDateParam(DateTime dt) =>
+      '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+
+  Map<String, String> _rangeQuery() => <String, String>{
+        'preset': _preset,
+        if (_roleFilter != 'ALL') 'role': _roleFilter,
+        if (_preset == 'custom' && _customRange != null) ...<String, String>{
+          'startDate': _fmtDateParam(_customRange!.start),
+          'endDate': _fmtDateParam(_customRange!.end),
+        },
+      };
+
   Future<void> _loadAll() async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final Map<String, String> rangeQ = <String, String>{
-        'preset': _preset,
-        if (_roleFilter != 'ALL') 'role': _roleFilter,
-      };
+      final Map<String, String> rangeQ = _rangeQuery();
       final List<dynamic> results = await Future.wait<dynamic>(<Future<dynamic>>[
         _req('GET', '/territories/directory'),
         _req('GET', '/overview', query: rangeQ),
@@ -638,6 +651,34 @@ class _WorkforceManagementScreenState extends State<WorkforceManagementScreen>
               }
             },
           ),
+          OutlinedButton.icon(
+            icon: const Icon(Icons.date_range_rounded, size: 16),
+            label: Text(
+              _preset == 'custom' && _customRange != null
+                  ? '${_fmtDateParam(_customRange!.start)} → ${_fmtDateParam(_customRange!.end)}'
+                  : 'Custom Range',
+            ),
+            onPressed: () async {
+              final DateTime now = DateTime.now();
+              final DateTimeRange? picked = await showDateRangePicker(
+                context: context,
+                firstDate: DateTime(now.year - 2),
+                lastDate: now,
+                initialDateRange: _customRange ??
+                    DateTimeRange(
+                      start: now.subtract(const Duration(days: 7)),
+                      end: now,
+                    ),
+              );
+              if (picked != null) {
+                setState(() {
+                  _preset = 'custom';
+                  _customRange = picked;
+                });
+                _loadAll();
+              }
+            },
+          ),
         ],
       );
 
@@ -742,6 +783,10 @@ class _WorkforceManagementScreenState extends State<WorkforceManagementScreen>
                     try {
                       if (act == 'PROFILE') {
                         await _showStaffProfileModal(s['_id'].toString());
+                      } else if (act == 'EDIT') {
+                        await _showEditStaffDialog(s);
+                      } else if (act == 'RESET_PW') {
+                        await _showResetPasswordDialog(s);
                       } else if (act == 'TERRITORY') {
                         await _showAssignTerritoryDialog(s);
                       } else if (act == 'ACTIVE' || act == 'SUSPENDED' || act == 'INACTIVE') {
@@ -758,7 +803,9 @@ class _WorkforceManagementScreenState extends State<WorkforceManagementScreen>
                   },
                   itemBuilder: (_) => const [
                     PopupMenuItem(value: 'PROFILE', child: Text('View Full Performance Profile')),
+                    PopupMenuItem(value: 'EDIT', child: Text('Edit Staff Profile')),
                     PopupMenuItem(value: 'TERRITORY', child: Text('Reassign Territory')),
+                    PopupMenuItem(value: 'RESET_PW', child: Text('Reset Staff Password')),
                     PopupMenuItem(value: 'ACTIVE', child: Text('Activate / Reinstate')),
                     PopupMenuItem(value: 'SUSPENDED', child: Text('Suspend Staff')),
                     PopupMenuItem(value: 'INACTIVE', child: Text('Deactivate Staff')),
@@ -891,6 +938,11 @@ class _WorkforceManagementScreenState extends State<WorkforceManagementScreen>
                 onPressed: _showSalaryConfigDialog,
               ),
               OutlinedButton.icon(
+                icon: const Icon(Icons.visibility_rounded),
+                label: Text('Preview Payroll ($_periodMonth)'),
+                onPressed: _showPayrollPreviewDialog,
+              ),
+              OutlinedButton.icon(
                 icon: const Icon(Icons.calculate_rounded),
                 label: Text('Generate Payroll ($_periodMonth)'),
                 onPressed: () async {
@@ -933,9 +985,13 @@ class _WorkforceManagementScreenState extends State<WorkforceManagementScreen>
                 ),
                 isThreeLine: true,
                 trailing: Wrap(
-                  spacing: 6,
+                  spacing: 4,
                   children: [
-                    if (pr['status'] == 'PENDING_APPROVAL')
+                    if (pr['status'] == 'PENDING_APPROVAL') ...[
+                      TextButton(
+                        onPressed: () => _showPayrollAdjustDialog(pr),
+                        child: const Text('Adjust'),
+                      ),
                       TextButton(
                         onPressed: () async {
                           await _req('POST', '/payroll/${pr['_id']}/approve', body: <String, dynamic>{'reason': 'Approved by Head Office'});
@@ -944,6 +1000,11 @@ class _WorkforceManagementScreenState extends State<WorkforceManagementScreen>
                         },
                         child: const Text('Approve'),
                       ),
+                      TextButton(
+                        onPressed: () => _showPayrollRejectDialog(pr),
+                        child: const Text('Reject'),
+                      ),
+                    ],
                     if (pr['status'] == 'APPROVED')
                       TextButton(
                         onPressed: () async {
@@ -968,16 +1029,49 @@ class _WorkforceManagementScreenState extends State<WorkforceManagementScreen>
           _dateFilterBar(),
           const SizedBox(height: 14),
           _card(
-            'Downloadable Workforce CSV Report',
+            'Workforce Performance CSV Report',
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Endpoint: $_base/admin/workforce/reports/export?preset=$_preset'),
-                const SizedBox(height: 8),
                 const Text(
-                  'Includes Staff ID, Full Name, Role, Zone, State, LGA, Customer Registrations, Verified Customers, Active/Inactive Customers, Successful & Failed/Reversed Transactions, Volume, Revenue, Retention %, and KPI Score.',
+                  'Exports real production data: Staff ID, Full Name, Role, Zone, State, LGA, Customer Registrations, Verified Customers, Active/Inactive Customers, Successful & Failed/Reversed Transactions, Volume, Revenue, Retention %, and KPI Score.',
                   style: TextStyle(color: _muted),
                 ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: _forestDark),
+                      icon: _exportingCsv
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                            )
+                          : const Icon(Icons.download_rounded),
+                      label: const Text('Generate & Copy CSV Report'),
+                      onPressed: _exportingCsv ? null : _exportCsvReport,
+                    ),
+                  ],
+                ),
+                if (_exportedCsvPreview != null) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: _surface,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFCBD5E1)),
+                    ),
+                    child: SelectableText(
+                      _exportedCsvPreview!,
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
@@ -993,12 +1087,243 @@ class _WorkforceManagementScreenState extends State<WorkforceManagementScreen>
                       child: ListTile(
                         dense: true,
                         title: Text('${l['action']} — ${l['targetUserName'] ?? ''}'),
-                        subtitle: Text('By ${l['actorName']} (${l['actorRole']}) • ${l['metadata']?['reason'] ?? ''}\n${l['createdAt'] ?? ''}'),
+                        subtitle: Text('By ${l['actorName']} (${l['actorRole']}) • ${l['reason'] ?? l['metadata']?['reason'] ?? ''}\n${l['createdAt'] ?? ''}'),
                         isThreeLine: true,
                       ),
                     ))
                 .toList(),
       );
+
+  Future<void> _exportCsvReport() async {
+    setState(() => _exportingCsv = true);
+    try {
+      final String tok = await _token();
+      final Uri uri = Uri.parse('$_base/admin/workforce/reports/export')
+          .replace(queryParameters: _rangeQuery());
+      final http.Response res = await http.get(
+        uri,
+        headers: <String, String>{'Authorization': 'Bearer $tok'},
+      ).timeout(const Duration(seconds: 30));
+      if (res.statusCode != 200) {
+        throw Exception('CSV export failed (${res.statusCode}).');
+      }
+      await Clipboard.setData(ClipboardData(text: res.body));
+      final List<String> lines = res.body.split('\n');
+      if (!mounted) return;
+      setState(() {
+        _exportedCsvPreview = lines.take(12).join('\n') +
+            (lines.length > 12 ? '\n... (${lines.length - 1} staff rows total — full CSV copied to clipboard)' : '');
+      });
+      _snack('CSV generated (${lines.length - 1} rows) and copied to clipboard.');
+    } catch (e) {
+      _snack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+    } finally {
+      if (mounted) setState(() => _exportingCsv = false);
+    }
+  }
+
+  Future<void> _showEditStaffDialog(Map<String, dynamic> s) async {
+    final TextEditingController nameCtrl = TextEditingController(text: s['fullName']?.toString() ?? '');
+    final TextEditingController phoneCtrl = TextEditingController(text: s['phone']?.toString() ?? '');
+    final TextEditingController emailCtrl = TextEditingController(text: s['email']?.toString() ?? '');
+    final TextEditingController reasonCtrl = TextEditingController(text: 'Profile updated by Head Office');
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text('Edit ${s['fullName']}'),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Full Name')),
+              TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Phone')),
+              TextField(controller: emailCtrl, decoration: const InputDecoration(labelText: 'Email')),
+              TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Audit Reason')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await _req('PUT', '/staff/${s['_id']}', body: <String, dynamic>{
+                  'fullName': nameCtrl.text.trim(),
+                  'phone': phoneCtrl.text.trim(),
+                  'email': emailCtrl.text.trim(),
+                  'reason': reasonCtrl.text.trim(),
+                });
+                if (ctx.mounted) Navigator.pop(ctx);
+                _snack('Staff profile updated.');
+                _loadAll();
+              } catch (e) {
+                _snack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+              }
+            },
+            child: const Text('Save Changes'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showResetPasswordDialog(Map<String, dynamic> s) async {
+    final TextEditingController pwCtrl = TextEditingController();
+    final TextEditingController reasonCtrl = TextEditingController(text: 'Authorized access reset');
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text('Reset Access — ${s['fullName']}'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: pwCtrl, obscureText: true, decoration: const InputDecoration(labelText: 'Temporary Password (min 6 chars)')),
+              TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Reason')),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await _req('POST', '/staff/${s['_id']}/reset-password', body: <String, dynamic>{
+                  'temporaryPassword': pwCtrl.text.trim(),
+                  'reason': reasonCtrl.text.trim(),
+                });
+                if (ctx.mounted) Navigator.pop(ctx);
+                _snack('Staff password reset and active sessions revoked.');
+              } catch (e) {
+                _snack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+              }
+            },
+            child: const Text('Reset Password'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showPayrollPreviewDialog() async {
+    try {
+      final Map<String, dynamic> data = Map<String, dynamic>.from(
+        await _req('POST', '/payroll/preview', body: <String, dynamic>{'periodMonth': _periodMonth}) as Map,
+      );
+      final List<Map<String, dynamic>> items = _asMaps(data['items']);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (BuildContext ctx) => AlertDialog(
+          title: Text('Payroll Preview — $_periodMonth (${items.length} staff)'),
+          content: SizedBox(
+            width: 560,
+            height: 420,
+            child: ListView.builder(
+              itemCount: items.length,
+              itemBuilder: (_, int i) {
+                final Map<String, dynamic> it = items[i];
+                return ListTile(
+                  dense: true,
+                  title: Text('${it['staffName']} (${it['staffRole']})'),
+                  subtitle: Text('Base ${_naira(it['baseSalary'])} + Bonus ${_naira(it['calculatedBonus'])} + Comm ${_naira(it['approvedCommission'])} • Score ${it['metricsSnapshot']?['performanceScore'] ?? 0}%'),
+                  trailing: Text(_naira(it['finalPayable']), style: const TextStyle(fontWeight: FontWeight.w800)),
+                );
+              },
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          ],
+        ),
+      );
+    } catch (e) {
+      _snack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+    }
+  }
+
+  Future<void> _showPayrollAdjustDialog(Map<String, dynamic> pr) async {
+    String type = 'CORRECTION';
+    final TextEditingController amtCtrl = TextEditingController();
+    final TextEditingController reasonCtrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setDlg) => AlertDialog(
+          title: Text('Manual Adjustment — ${pr['staffName']}'),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  value: type,
+                  decoration: const InputDecoration(labelText: 'Adjustment Type'),
+                  items: const [
+                    DropdownMenuItem(value: 'BONUS_ADDITION', child: Text('Bonus Addition (+)')),
+                    DropdownMenuItem(value: 'CORRECTION', child: Text('Correction (+/-)')),
+                    DropdownMenuItem(value: 'PENALTY', child: Text('Authorized Penalty (-)')),
+                  ],
+                  onChanged: (v) => setDlg(() => type = v ?? 'CORRECTION'),
+                ),
+                TextField(controller: amtCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (NGN)')),
+                TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Mandatory Reason')),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  await _req('POST', '/payroll/${pr['_id']}/adjust', body: <String, dynamic>{
+                    'type': type,
+                    'amount': num.tryParse(amtCtrl.text) ?? 0,
+                    'reason': reasonCtrl.text.trim(),
+                  });
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  _snack('Payroll adjustment recorded.');
+                  _loadAll();
+                } catch (e) {
+                  _snack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+                }
+              },
+              child: const Text('Apply Adjustment'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showPayrollRejectDialog(Map<String, dynamic> pr) async {
+    final TextEditingController reasonCtrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text('Reject Payroll — ${pr['staffName']}'),
+        content: TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Rejection Reason (Required)')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await _req('POST', '/payroll/${pr['_id']}/reject', body: <String, dynamic>{'reason': reasonCtrl.text.trim()});
+                if (ctx.mounted) Navigator.pop(ctx);
+                _snack('Payroll rejected.');
+                _loadAll();
+              } catch (e) {
+                _snack(e.toString().replaceFirst('Exception: ', ''), isError: true);
+              }
+            },
+            child: const Text('Reject'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _kpi(String label, String value) => Container(
         width: 168,

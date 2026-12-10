@@ -68,6 +68,7 @@ import 'revenue_account_screen.dart';
 import 'profit_analytics_screen.dart';
 import 'properties_management_screen.dart';
 import 'transaction_performance_screen.dart';
+import 'workforce_management_screen.dart';
 import 'financial_control_screen.dart';
 import 'expense_management/expense_api.dart';
 import 'expense_management/expense_management_screen.dart';
@@ -77,6 +78,7 @@ import 'staff_control_centre_scoped.dart';
 import 'business_network/business_network_screen.dart';
 import 'enterprise_devices/enterprise_devices_screen.dart';
 import 'office_live/office_live_screen.dart';
+import 'bill_invoice_reconciliation/bill_invoice_reconciliation_screen.dart';
 
 const Set<String> fullAccessAdminRoles = <String>{
   'HEAD_OFFICE',
@@ -217,6 +219,14 @@ Widget expenseManagementPage(Set<String> permissions) => ExpenseManagementScreen
       key: const ValueKey<String>('financial-management'),
       initialSection: initialExpenseSection(permissions: permissions),
     );
+
+/// Exact explicit grant only; no role bypass, no wildcard.
+@visibleForTesting
+bool canAccessBillInvoiceReconciliationNavigation(
+        {required Set<String> permissions}) =>
+    permissions
+        .map((String p) => p.trim().toLowerCase())
+        .contains('bill_invoices.view');
 
 @visibleForTesting
 bool canAccessExecutiveControlNavigation({
@@ -438,6 +448,10 @@ class AdminMainNavigation extends StatefulWidget {
       permissions: access.permissions,
     )) {
       labels.add('Revenue Account');
+    }
+    if (canAccessBillInvoiceReconciliationNavigation(
+        permissions: access.permissions)) {
+      labels.add('Bill Invoice Reconciliation');
     }
     if (canAccessFinancialControlNavigation(role: access.role)) {
       labels.add('FINANCIAL CONTROL CENTER');
@@ -910,6 +924,12 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         activeIcon: Icons.speed_rounded,
         label: 'Transaction Performance',
       );
+      addNavigationPage(
+        page: const WorkforceManagementScreen(),
+        icon: Icons.groups_outlined,
+        activeIcon: Icons.groups_rounded,
+        label: 'Workforce Management',
+      );
     }
 
     if (canAccessExpenseManagementNavigation(
@@ -919,6 +939,16 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         icon: Icons.request_quote_outlined,
         activeIcon: Icons.request_quote_rounded,
         label: 'Financial Management',
+      );
+    }
+
+    if (canAccessBillInvoiceReconciliationNavigation(
+        permissions: permissions)) {
+      addNavigationPage(
+        page: BillInvoiceReconciliationScreen(permissions: permissions),
+        icon: Icons.receipt_long_outlined,
+        activeIcon: Icons.receipt_long_rounded,
+        label: 'Bill Invoice Reconciliation',
       );
     }
 

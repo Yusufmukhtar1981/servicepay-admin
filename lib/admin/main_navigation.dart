@@ -67,6 +67,7 @@ import 'provider_management_screen.dart';
 import 'revenue_account_screen.dart';
 import 'profit_analytics_screen.dart';
 import 'properties_management_screen.dart';
+import 'transaction_performance_screen.dart';
 import 'financial_control_screen.dart';
 import 'expense_management/expense_api.dart';
 import 'expense_management/expense_management_screen.dart';
@@ -318,8 +319,15 @@ bool canAccessCustomerWithdrawalsNavigation({
       access.has(AdminPermissions.withdrawalsView);
 }
 
-/// Office Live uses the standard Head Office revenue-report authorization:
-/// global Head Office with dashboard.view and transactions.view.
+@visibleForTesting
+bool canAccessCustomerLeaderboardNavigation({
+  required String role,
+  required Set<String> permissions,
+}) {
+  final access = AdminAccess(role: role, permissions: permissions);
+  return access.isHeadOffice && access.has(AdminPermissions.settingsView);
+}
+
 @visibleForTesting
 bool canAccessOfficeLiveNavigation({
   required String role,
@@ -329,15 +337,6 @@ bool canAccessOfficeLiveNavigation({
   return AdminAccess.normalizeRole(role) == 'HEAD_OFFICE' &&
       access.has('dashboard.view') &&
       access.has(AdminPermissions.transactionsView);
-}
-
-@visibleForTesting
-bool canAccessCustomerLeaderboardNavigation({
-  required String role,
-  required Set<String> permissions,
-}) {
-  final access = AdminAccess(role: role, permissions: permissions);
-  return access.isHeadOffice && access.has(AdminPermissions.settingsView);
 }
 
 class AdminMainNavigation extends StatefulWidget {
@@ -358,10 +357,7 @@ class AdminMainNavigation extends StatefulWidget {
     if (staffRole == 'CUSTOMER_SUPPORT' || staffRole == 'SUPPORT_MANAGER') {
       return <String>['Customer support desk', 'Support / Tickets'];
     }
-    if (canAccessOfficeLiveNavigation(
-      role: access.role,
-      permissions: access.permissions,
-    )) {
+    if (canAccessOfficeLiveNavigation(role: access.role, permissions: access.permissions)) {
       labels.add('Office Live Display');
     }
     if (access.isHeadOffice ||
@@ -656,10 +652,7 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
       );
     }
 
-    if (canAccessOfficeLiveNavigation(
-      role: adminRole,
-      permissions: permissions,
-    )) {
+    if (canAccessOfficeLiveNavigation(role: adminRole, permissions: permissions)) {
       addNavigationPage(
         page: const OfficeLiveLauncher(),
         icon: Icons.tv_outlined,
@@ -910,6 +903,12 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         icon: Icons.home_work_outlined,
         activeIcon: Icons.home_work_rounded,
         label: 'Properties Management',
+      );
+      addNavigationPage(
+        page: const TransactionPerformanceScreen(),
+        icon: Icons.speed_outlined,
+        activeIcon: Icons.speed_rounded,
+        label: 'Transaction Performance',
       );
     }
 

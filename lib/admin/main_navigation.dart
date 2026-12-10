@@ -78,7 +78,6 @@ import 'staff_control_centre_scoped.dart';
 import 'business_network/business_network_screen.dart';
 import 'enterprise_devices/enterprise_devices_screen.dart';
 import 'office_live/office_live_screen.dart';
-import 'bill_invoice_reconciliation/bill_invoice_reconciliation_screen.dart';
 
 const Set<String> fullAccessAdminRoles = <String>{
   'HEAD_OFFICE',
@@ -219,14 +218,6 @@ Widget expenseManagementPage(Set<String> permissions) => ExpenseManagementScreen
       key: const ValueKey<String>('financial-management'),
       initialSection: initialExpenseSection(permissions: permissions),
     );
-
-/// Exact explicit grant only; no role bypass, no wildcard.
-@visibleForTesting
-bool canAccessBillInvoiceReconciliationNavigation(
-        {required Set<String> permissions}) =>
-    permissions
-        .map((String p) => p.trim().toLowerCase())
-        .contains('bill_invoices.view');
 
 @visibleForTesting
 bool canAccessExecutiveControlNavigation({
@@ -448,10 +439,6 @@ class AdminMainNavigation extends StatefulWidget {
       permissions: access.permissions,
     )) {
       labels.add('Revenue Account');
-    }
-    if (canAccessBillInvoiceReconciliationNavigation(
-        permissions: access.permissions)) {
-      labels.add('Bill Invoice Reconciliation');
     }
     if (canAccessFinancialControlNavigation(role: access.role)) {
       labels.add('FINANCIAL CONTROL CENTER');
@@ -939,16 +926,6 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         icon: Icons.request_quote_outlined,
         activeIcon: Icons.request_quote_rounded,
         label: 'Financial Management',
-      );
-    }
-
-    if (canAccessBillInvoiceReconciliationNavigation(
-        permissions: permissions)) {
-      addNavigationPage(
-        page: BillInvoiceReconciliationScreen(permissions: permissions),
-        icon: Icons.receipt_long_outlined,
-        activeIcon: Icons.receipt_long_rounded,
-        label: 'Bill Invoice Reconciliation',
       );
     }
 

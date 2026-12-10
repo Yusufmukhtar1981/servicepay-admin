@@ -66,6 +66,7 @@ import 'hierarchy_management_screen.dart';
 import 'provider_management_screen.dart';
 import 'revenue_account_screen.dart';
 import 'profit_analytics_screen.dart';
+import 'properties_management_screen.dart';
 import 'financial_control_screen.dart';
 import 'expense_management/expense_api.dart';
 import 'expense_management/expense_management_screen.dart';
@@ -903,6 +904,12 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         icon: Icons.analytics_outlined,
         activeIcon: Icons.analytics_rounded,
         label: 'Profit Analytics',
+      );
+      addNavigationPage(
+        page: const PropertiesManagementScreen(),
+        icon: Icons.home_work_outlined,
+        activeIcon: Icons.home_work_rounded,
+        label: 'Properties Management',
       );
     }
 

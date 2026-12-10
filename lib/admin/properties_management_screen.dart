@@ -568,7 +568,7 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
                               children: [
                                 Expanded(
                                   child: Text(
-                                    '${a['fullName']} (${a['accountType']})',
+                                    '${a['fullName']} (${a['accountType']})${(a['agentCode']?.toString().isNotEmpty ?? false) ? ' • ${a['agentCode']}' : ''}',
                                     style: const TextStyle(fontWeight: FontWeight.w800),
                                   ),
                                 ),
@@ -576,22 +576,74 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
                               ],
                             ),
                             Text(
-                              '${a['businessName'] ?? ''} • ${a['phone'] ?? ''} • Listings: ${a['listingsCount'] ?? 0} • Views: ${a['viewsCount'] ?? 0}',
+                              '${(a['businessName']?.toString().isNotEmpty ?? false) ? '${a['businessName']} • ' : ''}${a['phone'] ?? ''}${(a['email']?.toString().isNotEmpty ?? false) ? ' • ${a['email']}' : ''}',
                               style: const TextStyle(fontSize: 12, color: _muted),
                             ),
+                            if ((a['kycIdType']?.toString().isNotEmpty ?? false) ||
+                                (a['kycIdNumber']?.toString().isNotEmpty ?? false))
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Text(
+                                  'ID: ${a['kycIdType'] ?? ''} ${a['kycIdNumber'] ?? ''} • Listings: ${a['listingsCount'] ?? 0} • Views: ${a['viewsCount'] ?? 0}',
+                                  style: const TextStyle(fontSize: 12, color: _muted),
+                                ),
+                              ),
                             const SizedBox(height: 8),
                             Wrap(
                               spacing: 8,
                               runSpacing: 6,
                               children: [
+                                if ((a['profilePhotoUrl']?.toString().isNotEmpty ?? false) ||
+                                    (a['kycDocumentUrl']?.toString().isNotEmpty ?? false))
+                                  OutlinedButton.icon(
+                                    icon: const Icon(Icons.verified_user_outlined, size: 16),
+                                    onPressed: () {
+                                      showDialog<void>(
+                                        context: context,
+                                        builder: (BuildContext ctx) => AlertDialog(
+                                          title: Text('KYC Review — ${a['fullName']}'),
+                                          content: SingleChildScrollView(
+                                            child: Column(
+                                              mainAxisSize: MainAxisSize.min,
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              children: [
+                                                Text('ID Type: ${a['kycIdType'] ?? '-'}'),
+                                                Text('ID Number: ${a['kycIdNumber'] ?? '-'}'),
+                                                Text('Office: ${a['officeAddress'] ?? '-'}'),
+                                                const SizedBox(height: 10),
+                                                if (a['profilePhotoUrl']?.toString().isNotEmpty ?? false) ...[
+                                                  const Text('Profile Photo:', style: TextStyle(fontWeight: FontWeight.w700)),
+                                                  const SizedBox(height: 4),
+                                                  Image.network(a['profilePhotoUrl'].toString(), height: 140, fit: BoxFit.contain),
+                                                  const SizedBox(height: 10),
+                                                ],
+                                                if (a['kycDocumentUrl']?.toString().isNotEmpty ?? false) ...[
+                                                  const Text('KYC Document:', style: TextStyle(fontWeight: FontWeight.w700)),
+                                                  const SizedBox(height: 4),
+                                                  Image.network(a['kycDocumentUrl'].toString(), height: 220, fit: BoxFit.contain),
+                                                ],
+                                              ],
+                                            ),
+                                          ),
+                                          actions: [
+                                            TextButton(
+                                              onPressed: () => Navigator.of(ctx).pop(),
+                                              child: const Text('Close'),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                    label: const Text('Review KYC'),
+                                  ),
                                 FilledButton(
                                   style: FilledButton.styleFrom(backgroundColor: _emerald),
                                   onPressed: () async {
                                     await _api.moderateAgent(id, 'VERIFY');
-                                    _snack('Agent verified.');
+                                    _snack('${a['accountType'] == 'OWNER' ? 'Owner' : 'Agent'} approved.');
                                     _loadAll();
                                   },
-                                  child: const Text('Verify Agent'),
+                                  child: Text(a['accountType'] == 'OWNER' ? 'Approve Owner' : 'Verify Agent'),
                                 ),
                                 OutlinedButton(
                                   onPressed: () async {

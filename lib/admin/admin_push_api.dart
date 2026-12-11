@@ -56,6 +56,26 @@ class AdminPushApi {
   Future<Map<String, dynamic>> preview(Map<String, dynamic> audience) =>
       _request('POST', 'preview', payload: {'audience': audience});
 
+  Future<Map<String, dynamic>> sendManual({
+    required String title,
+    required String message,
+    required Map<String, dynamic> audience,
+    required String idempotencyKey,
+  }) =>
+      _request('POST', 'manual-send', payload: {
+        'title': title,
+        'message': message,
+        'audience': audience,
+        'confirmation': true,
+        'idempotencyKey': idempotencyKey,
+      });
+
+  Future<Map<String, dynamic>> manualHistory({int limit = 20}) =>
+      _request('GET', 'manual-send', query: {'limit': '$limit'});
+
+  Future<Map<String, dynamic>> retryManual(String id) =>
+      _request('POST', 'manual-send/${Uri.encodeComponent(id)}/retry', payload: {});
+
   Future<Map<String, dynamic>> createCampaign({
     required String title,
     required String message,
@@ -120,7 +140,7 @@ class AdminPushApi {
                 ? 'You do not have permission for this action.'
                 : 'Unable to complete this request.'),
         statusCode: code,
-        ambiguous: gateway && body.isEmpty,
+        ambiguous: body['outcomeUnknown'] == true || gateway && body.isEmpty,
       );
     }
     return body;

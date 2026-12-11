@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'admin_push_api.dart';
 
@@ -36,6 +37,8 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
   bool deliveryEnabled = false;
   bool canSend = false;
   bool canView = false;
+  bool manualOnly = false;
+  String? manualBlockReason;
 
   // Compose
   String audienceKind = 'ALL_CUSTOMERS';
@@ -117,7 +120,11 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
       final c = await api.capabilities();
       if (!mounted) return;
       setState(() {
-        deliveryEnabled = c['deliveryEnabled'] == true;
+        manualOnly = c['manualOnly'] == true;
+        manualBlockReason = c['manualBlockReason']?.toString();
+        deliveryEnabled = manualOnly
+            ? c['manualSendingEnabled'] == true
+            : c['deliveryEnabled'] == true;
         canSend = c['canSend'] == true;
         canView = c['canView'] == true;
         capsLoading = false;
@@ -231,11 +238,17 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
   }
 
   Future<void> _confirmAndSubmit() async {
+    if (manualOnly && previewCount == null) await _preview();
+    if (!mounted) return;
     if (previewCount == null || !canSend || !deliveryEnabled) return;
+    if (previewCount == 0) {
+      setState(() => composeError = 'No customers match this audience.');
+      return;
+    }
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Confirm push campaign'),
+        title: Text(manualOnly ? 'Confirm manual notification' : 'Confirm push campaign'),
         content: SizedBox(
           width: 420,
           child: Column(
@@ -243,7 +256,7 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'This will queue a push notification for $previewCount '
+                '${manualOnly ? 'Send this manual notification to registered devices for' : 'This will queue a push notification for'} $previewCount '
                 'customer${previewCount == 1 ? '' : 's'} '
                 '(${_audienceLabel(audienceKind)}).',
               ),
@@ -252,14 +265,18 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
                   title: titleCtrl.text.trim(),
                   message: messageCtrl.text.trim()),
               const SizedBox(height: 12),
-              const Text(
-                'Queued means accepted for processing, not delivered to devices.',
+              Text(
+                manualOnly
+                    ? 'Firebase acceptance is not proof of device delivery. Never include passwords, OTPs or private customer information.'
+                    : 'Queued means accepted for processing, not delivered to devices.',
                 style: TextStyle(fontSize: 12, color: _muted),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'For privacy, the Android lock screen shows a generic ServicePay '
-                'update. This title and message are visible inside the signed-in app.',
+              Text(
+                manualOnly
+                    ? 'The title and message can appear on the device lock screen. Tapping opens ServicePay; normal authentication remains required.'
+                    : 'For privacy, the Android lock screen shows a generic ServicePay '
+                        'update. This title and message are visible inside the signed-in app.',
                 style: TextStyle(fontSize: 12, color: _muted),
               ),
             ],
@@ -273,7 +290,7 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
             key: const Key('push-confirm-send'),
             style: FilledButton.styleFrom(backgroundColor: _green),
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Confirm and queue'),
+            child: Text(manualOnly ? 'Confirm and send' : 'Confirm and queue'),
           ),
         ],
       ),
@@ -291,30 +308,57 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
       composeNotice = null;
     });
     try {
-      final r = await api.createCampaign(
+      final submit = manualOnly ? api.sendManual : api.createCampaign;
+      final r = await submit(
         title: titleCtrl.text.trim(),
         message: messageCtrl.text.trim(),
         audience: audience,
         idempotencyKey: idempotencyKey!,
       );
       if (!mounted) return;
-      final c = Map<String, dynamic>.from((r['campaign'] as Map?) ?? {});
+      final c = Map<String, dynamic>.from(
+          (r[manualOnly ? 'request' : 'campaign'] as Map?) ?? {});
       final dup = r['duplicate'] == true;
-      idempotencyKey = null;
-      keyFingerprint = null;
+      final uncertain = manualOnly &&
+          const {'SENDING', 'UNKNOWN'}.contains(c['status']);
+      if (!uncertain) {
+        idempotencyKey = null;
+        keyFingerprint = null;
+      }
       setState(() {
         submitting = false;
-        ambiguous = false;
-        previewCount = null;
-        selected.clear();
-        audienceKind = 'ALL_CUSTOMERS';
-        composeNotice = dup
-            ? 'This request was already recorded. Campaign status: ${c['status'] ?? 'PENDING'}.'
-            : 'Campaign queued for ${c['recipientCount'] ?? 0} recipients. '
-                'Status: ${c['status'] ?? 'PENDING'}. Delivery is not confirmed.';
+        ambiguous = uncertain;
+        if (!uncertain) {
+          previewCount = null;
+          selected.clear();
+          audienceKind = 'ALL_CUSTOMERS';
+        }
+        if (manualOnly) {
+          if (uncertain) {
+            composeError = 'The original notification is ${c['status']}. '
+                'Check the original request; do not send a new copy.';
+          } else if (c['status'] == 'NO_DEVICES') {
+            composeError = 'No eligible registered Customer devices were found. Nothing was sent.';
+          } else if (c['status'] == 'FAILED') {
+            composeError = 'Firebase accepted no devices. Failed: ${c['failedCount'] ?? 0}; skipped: ${c['skippedCount'] ?? 0}.';
+          } else {
+            composeNotice = '${dup ? 'Original request. ' : ''}'
+                'Firebase accepted: ${c['acceptedCount'] ?? 0}; '
+                'failed: ${c['failedCount'] ?? 0}; skipped: ${c['skippedCount'] ?? 0}. '
+                'Device delivery is not confirmed.';
+          }
+        } else {
+          composeNotice = dup
+              ? 'This request was already recorded. Campaign status: ${c['status'] ?? 'PENDING'}.'
+              : 'Campaign queued for ${c['recipientCount'] ?? 0} recipients. '
+                  'Status: ${c['status'] ?? 'PENDING'}. Delivery is not confirmed.';
+        }
       });
-      titleCtrl.clear();
-      messageCtrl.clear();
+      if (!uncertain &&
+          (!manualOnly || !const {'FAILED', 'NO_DEVICES'}.contains(c['status']))) {
+        titleCtrl.clear();
+        messageCtrl.clear();
+      }
       historyPage = 1;
       _loadHistory();
     } on AdminPushException catch (e) {
@@ -324,9 +368,56 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
         ambiguous = e.ambiguous;
         composeError = e.ambiguous
             ? '${e.message} Retry sends the identical request with the same '
-                'key, so it cannot create a duplicate campaign.'
+                'key, so it cannot create a duplicate notification.'
             : e.message;
       });
+    }
+  }
+
+  Future<void> _saveDraft() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('admin_push_draft_title', titleCtrl.text.trim());
+    await prefs.setString('admin_push_draft_message', messageCtrl.text.trim());
+    await prefs.setString('admin_push_draft_audience', audienceKind);
+    if (!mounted) return;
+    setState(() => composeNotice = 'Draft saved locally.');
+  }
+
+  Future<void> _loadDraft() async {
+    final prefs = await SharedPreferences.getInstance();
+    final t = prefs.getString('admin_push_draft_title') ?? '';
+    final m = prefs.getString('admin_push_draft_message') ?? '';
+    final a = prefs.getString('admin_push_draft_audience') ?? 'ALL_CUSTOMERS';
+    if (!mounted) return;
+    if (t.isEmpty && m.isEmpty) {
+      setState(() => composeNotice = 'No saved draft found.');
+      return;
+    }
+    setState(() {
+      titleCtrl.text = t;
+      messageCtrl.text = m;
+      audienceKind = a;
+      composeNotice = 'Draft loaded.';
+    });
+  }
+
+  Future<void> _retryManual(String id) async {
+    setState(() {
+      composeError = null;
+      composeNotice = null;
+    });
+    try {
+      final r = await api.retryManual(id);
+      if (!mounted) return;
+      final req = Map<String, dynamic>.from((r['request'] as Map?) ?? {});
+      setState(() {
+        composeNotice =
+            'Retry submitted — Firebase accepted: ${req['acceptedCount'] ?? 0}, failed: ${req['failedCount'] ?? 0}, skipped: ${req['skippedCount'] ?? 0}.';
+      });
+      _loadHistory();
+    } on AdminPushException catch (e) {
+      if (!mounted) return;
+      setState(() => composeError = e.message);
     }
   }
 
@@ -336,6 +427,19 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
       historyError = null;
     });
     try {
+      if (manualOnly) {
+        final r = await api.manualHistory(limit: historyLimit);
+        if (!mounted) return;
+        setState(() {
+          campaigns = ((r['requests'] as List?) ?? [])
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m))
+              .toList();
+          historyTotal = campaigns.length;
+          historyLoading = false;
+        });
+        return;
+      }
       final r = await api.campaigns(
           search: historySearchCtrl.text, page: historyPage, limit: historyLimit);
       if (!mounted) return;
@@ -451,7 +555,7 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
 
   Widget _noSendCard() => _card(
         child: _heading('View only',
-            sub: 'You can review campaign history. Composing requires the '
+            sub: 'Manual sending requires Head Office authority and the '
                 'notifications.send permission.'),
       );
 
@@ -461,17 +565,19 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _heading('Compose push notification',
-              sub: 'Preview the audience, then confirm explicitly.'),
+          _heading(manualOnly ? 'Manual Push Notification' : 'Compose push notification',
+              sub: 'Choose an audience and confirm before sending.'),
           if (!deliveryEnabled) ...[
             const SizedBox(height: 14),
-            const _Banner(
-              key: Key('push-delivery-blocked'),
+            _Banner(
+              key: const Key('push-delivery-blocked'),
               icon: Icons.block,
               color: Color(0xFF8A5A0E),
-              text: 'Sending is blocked for this release. Push delivery has not '
-                  'been enabled on the server, so campaigns cannot be queued. '
-                  'You may still draft and preview the audience.',
+              text: manualOnly
+                  ? manualBlockReason ?? 'Manual sending is disabled until security and device checks pass.'
+                  : 'Sending is blocked for this release. Push delivery has not '
+                      'been enabled on the server, so campaigns cannot be queued. '
+                      'You may still draft and preview the audience.',
             ),
           ],
           const SizedBox(height: 18),
@@ -549,9 +655,9 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
                 FilledButton.icon(
                   key: const Key('push-retry-same'),
                   style: FilledButton.styleFrom(backgroundColor: _green),
-                  onPressed: submitting || !sendAllowed ? null : _submit,
+                  onPressed: submitting ? null : _submit,
                   icon: const Icon(Icons.replay),
-                  label: const Text('Retry same request'),
+                  label: Text(manualOnly ? 'Check original request' : 'Retry same request'),
                 )
               else ...[
                 OutlinedButton.icon(
@@ -560,14 +666,25 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
                   icon: const Icon(Icons.visibility_outlined),
                   label: Text(previewLoading ? 'Checking...' : 'Preview audience'),
                 ),
+                OutlinedButton.icon(
+                  onPressed: locked ? null : _saveDraft,
+                  icon: const Icon(Icons.save_outlined),
+                  label: const Text('Save draft'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: locked ? null : _loadDraft,
+                  icon: const Icon(Icons.drafts_outlined),
+                  label: const Text('Load draft'),
+                ),
                 FilledButton.icon(
                   key: const Key('push-send'),
                   style: FilledButton.styleFrom(backgroundColor: _green),
-                  onPressed: !sendAllowed || previewCount == null || locked
+                  onPressed: !sendAllowed || locked || previewLoading ||
+                          (manualOnly ? _validate() != null : previewCount == null)
                       ? null
                       : _confirmAndSubmit,
                   icon: const Icon(Icons.send_outlined),
-                  label: Text(submitting ? 'Submitting...' : 'Review and send'),
+                  label: Text(submitting ? 'Submitting...' : manualOnly ? 'Send Notification' : 'Review and send'),
                 ),
               ],
             ],
@@ -650,8 +767,8 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _heading('Campaign history',
-              sub: 'Accepted is not delivered. Device delivery is not measurable.'),
+          _heading(manualOnly ? 'Notification history' : 'Campaign history',
+              sub: 'Accepted is Firebase acceptance; physical device delivery requires a registered device.'),
           const SizedBox(height: 14),
           TextField(
             key: const Key('push-history-search'),
@@ -682,16 +799,33 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
               ListTile(
                 key: Key('push-campaign-${c['id']}'),
                 contentPadding: EdgeInsets.zero,
-                onTap: () => _openDetail(c['id'].toString()),
+                onTap: manualOnly ? null : () => _openDetail(c['id'].toString()),
                 title: Text('${c['title'] ?? ''}',
                     maxLines: 1, overflow: TextOverflow.ellipsis),
                 subtitle: Text(
-                  '${_audienceLabel('${(c['audience'] as Map?)?['kind'] ?? ''}')}'
-                  '  |  ${c['recipientCount'] ?? 0} recipients'
-                  '  |  ${c['senderName'] ?? ''}  |  ${_date(c['createdAt'])}',
+                  manualOnly
+                      ? '${_audienceLabel('${c['audience'] ?? ''}')}'
+                        '  |  Devices: ${c['totalDevices'] ?? 0}'
+                        '  |  Accepted: ${c['acceptedCount'] ?? 0}'
+                        '  |  Failed: ${c['failedCount'] ?? 0}'
+                        '  |  Skipped: ${c['skippedCount'] ?? 0}'
+                        '  |  ${_date(c['createdAt'])}'
+                      : '${_audienceLabel('${(c['audience'] as Map?)?['kind'] ?? ''}')}'
+                        '  |  ${c['recipientCount'] ?? 0} recipients'
+                        '  |  ${c['senderName'] ?? ''}  |  ${_date(c['createdAt'])}',
                   style: const TextStyle(fontSize: 12),
                 ),
-                trailing: _StatePill('${c['status'] ?? 'UNKNOWN'}'),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (manualOnly && ((c['failedCount'] as num?)?.toInt() ?? 0) > 0)
+                      TextButton(
+                        onPressed: () => _retryManual(c['id'].toString()),
+                        child: const Text('Retry'),
+                      ),
+                    _StatePill('${c['status'] ?? 'UNKNOWN'}'),
+                  ],
+                ),
               ),
           const SizedBox(height: 8),
           Row(

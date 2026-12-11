@@ -372,8 +372,9 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
             composeError = 'Firebase accepted no devices. Failed: ${c['failedCount'] ?? 0}; skipped: ${c['skippedCount'] ?? 0}.';
           } else {
             composeNotice = '${dup ? 'Original request. ' : ''}'
-                'Accepted by Firebase: ${c['acceptedCount'] ?? 0}; '
-                'device-reported delivered: ${c['deliveredCount'] ?? 0}; '
+                'Firebase accepted: ${c['acceptedCount'] ?? 0}; '
+                'device delivered: ${c['deliveredCount'] ?? 0}; '
+                'opened: ${c['openedCount'] ?? 0}; '
                 'failed: ${c['failedCount'] ?? 0}; skipped: ${c['skippedCount'] ?? 0}.';
           }
         } else {
@@ -947,8 +948,9 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
                   manualOnly
                       ? '${_audienceLabel('${c['audience'] ?? ''}')}'
                         '  |  Queued: ${c['queuedCount'] ?? 0}'
-                        '  |  Accepted: ${c['acceptedCount'] ?? 0}'
+                        '  |  Firebase Accepted: ${c['acceptedCount'] ?? 0}'
                         '  |  Delivered: ${c['deliveredCount'] ?? 0}'
+                        '  |  Opened: ${c['openedCount'] ?? 0}'
                         '  |  Failed: ${c['failedCount'] ?? 0}'
                         '  |  Skipped: ${c['skippedCount'] ?? 0}'
                         '  |  ${_date(c['createdAt'])}'

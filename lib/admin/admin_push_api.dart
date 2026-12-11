@@ -45,6 +45,8 @@ class AdminPushApi {
 
   Future<Map<String, dynamic>> capabilities() => _request('GET', 'capabilities');
 
+  Future<Map<String, dynamic>> diagnostics() => _request('GET', 'diagnostics');
+
   Future<Map<String, dynamic>> customers(
           {String search = '', int page = 1, int limit = 20}) =>
       _request('GET', 'customers', query: {

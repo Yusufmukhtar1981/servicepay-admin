@@ -31,7 +31,7 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
   final customerSearchCtrl = TextEditingController();
   final historySearchCtrl = TextEditingController();
 
-  // Capabilities
+  // Capabilities & Diagnostics
   bool capsLoading = true;
   String? capsError;
   bool deliveryEnabled = false;
@@ -39,6 +39,8 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
   bool canView = false;
   bool manualOnly = false;
   String? manualBlockReason;
+  Map<String, dynamic>? diagnostics;
+  bool diagnosticsLoading = false;
 
   // Compose
   String audienceKind = 'ALL_CUSTOMERS';
@@ -47,6 +49,8 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
   bool customersLoading = false;
   String? customersError;
   int? previewCount;
+  int? previewEligibleDevices;
+  int? previewReachableCustomers;
   bool previewLoading = false;
   String? composeError;
   String? composeNotice;
@@ -129,7 +133,10 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
         canView = c['canView'] == true;
         capsLoading = false;
       });
-      if (canView) _loadHistory();
+      if (canView) {
+        _loadHistory();
+        _loadDiagnostics();
+      }
     } on AdminPushException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -204,6 +211,23 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
     return null;
   }
 
+  Future<void> _loadDiagnostics() async {
+    setState(() => diagnosticsLoading = true);
+    try {
+      final r = await api.diagnostics();
+      if (!mounted) return;
+      setState(() {
+        diagnostics = r['diagnostics'] is Map
+            ? Map<String, dynamic>.from(r['diagnostics'] as Map)
+            : null;
+        diagnosticsLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => diagnosticsLoading = false);
+    }
+  }
+
   Future<void> _preview() async {
     final err = _validate();
     if (err != null) {
@@ -220,10 +244,11 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
       final r = await api.preview(audience);
       if (!mounted) return;
       setState(() {
-        previewCount = requestedFingerprint == fingerprint
-            ? (r['count'] as num?)?.toInt() ?? 0
-            : null;
-        if (requestedFingerprint != fingerprint) {
+        final matched = requestedFingerprint == fingerprint;
+        previewCount = matched ? (r['count'] as num?)?.toInt() ?? 0 : null;
+        previewEligibleDevices = matched ? (r['eligibleDevices'] as num?)?.toInt() : null;
+        previewReachableCustomers = matched ? (r['reachableCustomers'] as num?)?.toInt() : null;
+        if (!matched) {
           composeError = 'The draft changed. Preview the updated audience again.';
         }
         previewLoading = false;
@@ -532,24 +557,32 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
     }
     return LayoutBuilder(builder: (context, box) {
       final wide = box.maxWidth >= 1000;
+      final diag = _diagnosticsCard();
       final compose = canSend ? _composeCard() : _noSendCard();
       final history = _historyCard();
       if (wide) {
         return SingleChildScrollView(
           padding: const EdgeInsets.all(24),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(flex: 5, child: compose),
-              const SizedBox(width: 20),
-              Expanded(flex: 4, child: history),
+              diag,
+              const SizedBox(height: 16),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 5, child: compose),
+                  const SizedBox(width: 20),
+                  Expanded(flex: 4, child: history),
+                ],
+              ),
             ],
           ),
         );
       }
       return ListView(
         padding: const EdgeInsets.all(14),
-        children: [compose, const SizedBox(height: 16), history],
+        children: [diag, const SizedBox(height: 16), compose, const SizedBox(height: 16), history],
       );
     });
   }
@@ -576,6 +609,88 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
           ],
         ],
       );
+
+  Widget _diagnosticsCard() {
+    final d = diagnostics;
+    final totalReg = (d?['totalRegisteredDevices'] as num?)?.toInt() ?? 0;
+    final eligible = (d?['eligibleDevices'] as num?)?.toInt() ?? 0;
+    final reachable = (d?['uniqueCustomersWithEligibleDevice'] as num?)?.toInt() ?? 0;
+    final stale = (d?['staleDevices'] as num?)?.toInt() ?? 0;
+    final mismatch = (d?['tokenVersionMismatchDevices'] as num?)?.toInt() ?? 0;
+    final inactive = (d?['inactiveOrRevokedDevices'] as num?)?.toInt() ?? 0;
+    final fbReady = d?['firebaseReady'] == true;
+    Widget stat(String label, String value) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: _surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFDCE8E0)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(label, style: const TextStyle(fontSize: 11, color: _muted)),
+              const SizedBox(height: 2),
+              Text(value,
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w700, color: _ink)),
+            ],
+          ),
+        );
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _heading(
+                  'Device Registration & Diagnostics',
+                  sub: d == null
+                      ? 'Loading live customer FCM registration status...'
+                      : 'Firebase Admin SDK: ${fbReady ? "Connected" : "Unavailable"}  |  Last registration: ${d['lastDeviceRegisteredAt'] != null ? _date(d['lastDeviceRegisteredAt']) : "None yet"}',
+                ),
+              ),
+              IconButton(
+                tooltip: 'Refresh diagnostics',
+                onPressed: diagnosticsLoading ? null : _loadDiagnostics,
+                icon: const Icon(Icons.refresh, color: _green),
+              ),
+            ],
+          ),
+          if (diagnosticsLoading)
+            const Padding(
+              padding: EdgeInsets.only(top: 10),
+              child: LinearProgressIndicator(color: _green),
+            )
+          else if (d != null) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                stat('Total Registered Devices', '$totalReg'),
+                stat('Eligible Customer Devices', '$eligible'),
+                stat('Reachable Customers', '$reachable'),
+                stat('Stale (>60d)', '$stale'),
+                stat('Session Mismatch', '$mismatch'),
+                stat('Inactive / Revoked', '$inactive'),
+              ],
+            ),
+            if (eligible == 0) ...[
+              const SizedBox(height: 12),
+              const _Banner(
+                icon: Icons.info_outline,
+                color: Color(0xFF9A6700),
+                text: 'No eligible Customer Android devices are registered yet. '
+                    'Devices register automatically once customers sign in on Android release 1.0.41+ and allow notifications.',
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
 
   Widget _noSendCard() => _card(
         child: _heading('View only',
@@ -662,7 +777,9 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
             const SizedBox(height: 8),
             Text(
               key: const Key('push-preview-count'),
-              'Estimated recipients: $previewCount',
+              previewEligibleDevices != null
+                  ? 'Estimated recipients: $previewCount  |  Eligible registered devices: $previewEligibleDevices (${previewReachableCustomers ?? 0} reachable customers)'
+                  : 'Estimated recipients: $previewCount',
               style: const TextStyle(
                   fontWeight: FontWeight.w700, color: _greenDark),
             ),

@@ -337,15 +337,19 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
           if (uncertain) {
             composeError = 'The original notification is ${c['status']}. '
                 'Check the original request; do not send a new copy.';
+          } else if (c['status'] == 'QUEUED') {
+            composeNotice = '${dup ? 'Original request. ' : ''}'
+                'Queued for ${c['totalDevices'] ?? 0} registered devices. '
+                'Refresh history to track Firebase acceptance and device-reported delivery.';
           } else if (c['status'] == 'NO_DEVICES') {
             composeError = 'No eligible registered Customer devices were found. Nothing was sent.';
           } else if (c['status'] == 'FAILED') {
             composeError = 'Firebase accepted no devices. Failed: ${c['failedCount'] ?? 0}; skipped: ${c['skippedCount'] ?? 0}.';
           } else {
             composeNotice = '${dup ? 'Original request. ' : ''}'
-                'Firebase accepted: ${c['acceptedCount'] ?? 0}; '
-                'failed: ${c['failedCount'] ?? 0}; skipped: ${c['skippedCount'] ?? 0}. '
-                'Device delivery is not confirmed.';
+                'Accepted by Firebase: ${c['acceptedCount'] ?? 0}; '
+                'device-reported delivered: ${c['deliveredCount'] ?? 0}; '
+                'failed: ${c['failedCount'] ?? 0}; skipped: ${c['skippedCount'] ?? 0}.';
           }
         } else {
           composeNotice = dup
@@ -402,17 +406,37 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
   }
 
   Future<void> _retryManual(String id) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Retry confirmed device failures?'),
+        content: const Text(
+          'Only devices with confirmed retryable errors will be re-queued. '
+          'Accepted and uncertain deliveries are never resent.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: _green),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirm retry'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
     setState(() {
       composeError = null;
       composeNotice = null;
     });
     try {
-      final r = await api.retryManual(id);
+      final r = await api.retryManual(id,
+          idempotencyKey: AdminPushApi.newIdempotencyKey());
       if (!mounted) return;
       final req = Map<String, dynamic>.from((r['request'] as Map?) ?? {});
       setState(() {
         composeNotice =
-            'Retry submitted — Firebase accepted: ${req['acceptedCount'] ?? 0}, failed: ${req['failedCount'] ?? 0}, skipped: ${req['skippedCount'] ?? 0}.';
+            'Retry queued — Status: ${req['status'] ?? 'QUEUED'}, queued: ${req['queuedCount'] ?? 0}, accepted: ${req['acceptedCount'] ?? 0}, delivered: ${req['deliveredCount'] ?? 0}, failed: ${req['failedCount'] ?? 0}.';
       });
       _loadHistory();
     } on AdminPushException catch (e) {
@@ -805,8 +829,9 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
                 subtitle: Text(
                   manualOnly
                       ? '${_audienceLabel('${c['audience'] ?? ''}')}'
-                        '  |  Devices: ${c['totalDevices'] ?? 0}'
+                        '  |  Queued: ${c['queuedCount'] ?? 0}'
                         '  |  Accepted: ${c['acceptedCount'] ?? 0}'
+                        '  |  Delivered: ${c['deliveredCount'] ?? 0}'
                         '  |  Failed: ${c['failedCount'] ?? 0}'
                         '  |  Skipped: ${c['skippedCount'] ?? 0}'
                         '  |  ${_date(c['createdAt'])}'
@@ -818,7 +843,7 @@ class _AdminNotificationsScreenState extends State<AdminNotificationsScreen> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (manualOnly && ((c['failedCount'] as num?)?.toInt() ?? 0) > 0)
+                    if (manualOnly && ((c['retryableCount'] as num?)?.toInt() ?? 0) > 0)
                       TextButton(
                         onPressed: () => _retryManual(c['id'].toString()),
                         child: const Text('Retry'),

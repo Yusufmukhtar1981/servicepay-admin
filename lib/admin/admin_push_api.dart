@@ -73,8 +73,10 @@ class AdminPushApi {
   Future<Map<String, dynamic>> manualHistory({int limit = 20}) =>
       _request('GET', 'manual-send', query: {'limit': '$limit'});
 
-  Future<Map<String, dynamic>> retryManual(String id) =>
-      _request('POST', 'manual-send/${Uri.encodeComponent(id)}/retry', payload: {});
+  Future<Map<String, dynamic>> retryManual(String id,
+          {required String idempotencyKey}) =>
+      _request('POST', 'manual-send/${Uri.encodeComponent(id)}/retry',
+          payload: {'confirmation': true, 'idempotencyKey': idempotencyKey});
 
   Future<Map<String, dynamic>> createCampaign({
     required String title,

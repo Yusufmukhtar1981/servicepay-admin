@@ -67,6 +67,7 @@ import 'provider_management_screen.dart';
 import 'revenue_account_screen.dart';
 import 'profit_analytics_screen.dart';
 import 'properties_management_screen.dart';
+import 'cash_gift_management_screen.dart';
 import 'transaction_performance_screen.dart';
 import 'workforce_management_screen.dart';
 import 'financial_control_screen.dart';
@@ -904,6 +905,12 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         icon: Icons.home_work_outlined,
         activeIcon: Icons.home_work_rounded,
         label: 'Properties Management',
+      );
+      addNavigationPage(
+        page: const CashGiftManagementScreen(),
+        icon: Icons.card_giftcard_outlined,
+        activeIcon: Icons.card_giftcard_rounded,
+        label: 'Cash Gift Management',
       );
       addNavigationPage(
         page: const TransactionPerformanceScreen(),

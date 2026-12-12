@@ -94,6 +94,51 @@ void main() {
       if (req.url.path.endsWith('/reports')) {
         return _json(200, <String, Object?>{'success': true, 'data': <String, Object?>{'items': const <Object>[]}});
       }
+      if (req.url.path.endsWith('/plans-payments')) {
+        return _json(200, <String, Object?>{
+          'success': true,
+          'data': <String, Object?>{
+            'summary': <String, Object?>{
+              'totalRevenue': 6500,
+              'basicListingRevenue': 500,
+              'basicListingCount': 1,
+              'featuredListingRevenue': 1000,
+              'featuredListingCount': 1,
+              'premiumSubscriptionRevenue': 5000,
+              'premiumSubscriptionCount': 1,
+              'activeSubscriptionsCount': 1,
+              'expiringSoonSubscriptionsCount': 0,
+              'expiredSubscriptionsCount': 0,
+            },
+            'payments': <Map<String, Object?>>[
+              <String, Object?>{
+                'id': 'pay1',
+                'reference': 'SPPROP-001',
+                'paymentType': 'AGENT_SUBSCRIPTION',
+                'accountType': 'AGENT',
+                'amount': 5000,
+                'status': 'SUCCESSFUL',
+                'createdAt': '2026-12-12T00:00:00Z',
+                'expiresAt': '2027-01-11T00:00:00Z',
+                'agent': <String, Object?>{'fullName': 'Agent Musa'},
+              },
+            ],
+            'subscriptions': <Map<String, Object?>>[
+              <String, Object?>{
+                'agentId': 'a1',
+                'agentCode': 'SPA-260001',
+                'fullName': 'Agent Musa',
+                'accountType': 'AGENT',
+                'status': 'ACTIVE',
+                'startedAt': '2026-12-12T00:00:00Z',
+                'expiresAt': '2027-01-11T00:00:00Z',
+                'remainingDays': 30,
+              },
+            ],
+            'pricingAuditLogs': const <Object>[],
+          },
+        });
+      }
       if (req.url.path.endsWith('/pricing') && req.method == 'PUT') {
         return _json(200, <String, Object?>{'success': true, 'data': <String, Object?>{'paidListingsEnabled': false}});
       }
@@ -145,9 +190,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls.any((c) => c.contains('POST') && c.contains('/listings/p1/APPROVE')), isTrue);
 
-    await tester.tap(find.text('Pricing'));
+    await tester.tap(find.text('Plans & Payments'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('admin_prop_save_pricing_btn')));
+    expect(find.text('₦6,500'), findsOneWidget);
+    expect(find.textContaining('SPPROP-001'), findsOneWidget);
+    final Finder saveBtn = find.byKey(const Key('admin_prop_save_pricing_btn'));
+    await tester.ensureVisible(saveBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(saveBtn);
     await tester.pumpAndSettle();
     expect(calls.any((c) => c.contains('PUT') && c.contains('/pricing')), isTrue);
     expect(tester.takeException(), isNull);

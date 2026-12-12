@@ -162,6 +162,20 @@ class PropertiesManagementApi {
     return _decode(res);
   }
 
+  Future<Map<String, dynamic>> getPlansAndPayments([Map<String, String>? filters]) async {
+    final http.Response res = await _client
+        .get(_uri('/plans-payments', filters), headers: await _headers())
+        .timeout(_timeout);
+    return _decode(res);
+  }
+
+  Future<Map<String, dynamic>> processExpiry() async {
+    final http.Response res = await _client
+        .post(_uri('/process-expiry'), headers: await _headers())
+        .timeout(_timeout);
+    return _decode(res);
+  }
+
   Future<Map<String, dynamic>> listReports([Map<String, String>? filters]) async {
     final http.Response res = await _client
         .get(_uri('/reports', filters), headers: await _headers())

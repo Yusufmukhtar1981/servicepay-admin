@@ -185,13 +185,25 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
   String _listingStatusFilter = 'ALL';
   String _agentKycFilter = 'ALL';
 
-  // Pricing controls
-  bool _paidEnabled = false;
-  final TextEditingController _basicFeeCtrl = TextEditingController(text: '0');
+  // Plans & Payments state
+  Map<String, dynamic> _plansSummary = <String, dynamic>{};
+  List<Map<String, dynamic>> _planPayments = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _subscriptions = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _pricingAuditLogs = <Map<String, dynamic>>[];
+  String _paymentTypeFilter = 'ALL';
+  String _subscriptionStatusFilter = 'ALL';
+  final TextEditingController _plansSearchCtrl = TextEditingController();
+  final TextEditingController _startDateCtrl = TextEditingController();
+  final TextEditingController _endDateCtrl = TextEditingController();
+  bool _loadingPlans = false;
+
+  // Pricing controls (initialized to official ServicePay Property Marketplace prices)
+  bool _paidEnabled = true;
+  final TextEditingController _basicFeeCtrl = TextEditingController(text: '500');
   final TextEditingController _basicDaysCtrl = TextEditingController(text: '30');
-  final TextEditingController _featuredFeeCtrl = TextEditingController(text: '0');
+  final TextEditingController _featuredFeeCtrl = TextEditingController(text: '1000');
   final TextEditingController _featuredDaysCtrl = TextEditingController(text: '14');
-  final TextEditingController _subFeeCtrl = TextEditingController(text: '0');
+  final TextEditingController _subFeeCtrl = TextEditingController(text: '5000');
   final TextEditingController _subDaysCtrl = TextEditingController(text: '30');
   final TextEditingController _promoFeeCtrl = TextEditingController(text: '0');
   final TextEditingController _promoDaysCtrl = TextEditingController(text: '14');
@@ -208,6 +220,9 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
   @override
   void dispose() {
     _tabController.dispose();
+    _plansSearchCtrl.dispose();
+    _startDateCtrl.dispose();
+    _endDateCtrl.dispose();
     _basicFeeCtrl.dispose();
     _basicDaysCtrl.dispose();
     _featuredFeeCtrl.dispose();
@@ -239,12 +254,20 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
           if (_agentKycFilter != 'ALL') 'kycStatus': _agentKycFilter,
         }),
         _api.listReports(),
+        _api.getPlansAndPayments(<String, String>{
+          if (_paymentTypeFilter != 'ALL') 'paymentType': _paymentTypeFilter,
+          if (_subscriptionStatusFilter != 'ALL') 'subscriptionStatus': _subscriptionStatusFilter,
+          if (_plansSearchCtrl.text.trim().isNotEmpty) 'search': _plansSearchCtrl.text.trim(),
+          if (_startDateCtrl.text.trim().isNotEmpty) 'startDate': _startDateCtrl.text.trim(),
+          if (_endDateCtrl.text.trim().isNotEmpty) 'endDate': _endDateCtrl.text.trim(),
+        }).catchError((_) => <String, dynamic>{}),
       ]);
       if (!mounted) return;
       final Map<String, dynamic> ov = results[0];
       final Map<String, dynamic> pricing = ov['pricing'] is Map
           ? Map<String, dynamic>.from(ov['pricing'] as Map)
           : <String, dynamic>{};
+      final Map<String, dynamic> plansData = results[4];
 
       setState(() {
         _overview = ov['overview'] is Map
@@ -256,13 +279,19 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
         _listings = _asList(results[1]['items']);
         _agents = _asList(results[2]['items']);
         _reports = _asList(results[3]['items']);
+        _plansSummary = plansData['summary'] is Map
+            ? Map<String, dynamic>.from(plansData['summary'] as Map)
+            : <String, dynamic>{};
+        _planPayments = _asList(plansData['payments']);
+        _subscriptions = _asList(plansData['subscriptions']);
+        _pricingAuditLogs = _asList(plansData['pricingAuditLogs']);
 
-        _paidEnabled = pricing['paidListingsEnabled'] == true;
-        _basicFeeCtrl.text = '${pricing['basicListingFee'] ?? 0}';
+        _paidEnabled = pricing['paidListingsEnabled'] != false;
+        _basicFeeCtrl.text = '${pricing['basicListingFee'] ?? 500}';
         _basicDaysCtrl.text = '${pricing['basicListingDurationDays'] ?? 30}';
-        _featuredFeeCtrl.text = '${pricing['featuredListingFee'] ?? 0}';
+        _featuredFeeCtrl.text = '${pricing['featuredListingFee'] ?? 1000}';
         _featuredDaysCtrl.text = '${pricing['featuredListingDurationDays'] ?? 14}';
-        _subFeeCtrl.text = '${pricing['premiumSubscriptionFee'] ?? 0}';
+        _subFeeCtrl.text = '${pricing['premiumSubscriptionFee'] ?? 5000}';
         _subDaysCtrl.text = '${pricing['premiumSubscriptionDurationDays'] ?? 30}';
         _promoFeeCtrl.text = '${pricing['promotionalListingFee'] ?? 0}';
         _promoDaysCtrl.text = '${pricing['promotionalListingDurationDays'] ?? 14}';
@@ -1167,7 +1196,7 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
               const Tab(text: 'Overview & Analytics'),
               Tab(text: 'Listings (${_listings.length})'),
               Tab(text: 'Agents (${_agents.length})'),
-              const Tab(text: 'Pricing'),
+              const Tab(text: 'Plans & Payments'),
               Tab(text: 'Fraud Reports (${_reports.length})'),
             ],
           ),
@@ -1664,14 +1693,209 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
     );
   }
 
+  Future<void> _reloadPlansAndPayments() async {
+    setState(() => _loadingPlans = true);
+    try {
+      final Map<String, dynamic> plansData = await _api.getPlansAndPayments(<String, String>{
+        if (_paymentTypeFilter != 'ALL') 'paymentType': _paymentTypeFilter,
+        if (_subscriptionStatusFilter != 'ALL') 'subscriptionStatus': _subscriptionStatusFilter,
+        if (_plansSearchCtrl.text.trim().isNotEmpty) 'search': _plansSearchCtrl.text.trim(),
+        if (_startDateCtrl.text.trim().isNotEmpty) 'startDate': _startDateCtrl.text.trim(),
+        if (_endDateCtrl.text.trim().isNotEmpty) 'endDate': _endDateCtrl.text.trim(),
+      });
+      if (!mounted) return;
+      setState(() {
+        _plansSummary = plansData['summary'] is Map
+            ? Map<String, dynamic>.from(plansData['summary'] as Map)
+            : <String, dynamic>{};
+        _planPayments = _asList(plansData['payments']);
+        _subscriptions = _asList(plansData['subscriptions']);
+        _pricingAuditLogs = _asList(plansData['pricingAuditLogs']);
+        _loadingPlans = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadingPlans = false);
+      _snack(e.toString(), error: true);
+    }
+  }
+
+  String _fmtIsoDate(dynamic raw) {
+    final String s = raw?.toString() ?? '';
+    if (s.length >= 10) return s.substring(0, 10);
+    return s.isEmpty ? '—' : s;
+  }
+
   Widget _buildPricingTab() {
+    final num totalRev = (_plansSummary['totalRevenue'] as num?) ?? (_analytics['listingRevenue'] as num?) ?? 0;
+    final num basicRev = (_plansSummary['basicListingRevenue'] as num?) ?? 0;
+    final num featRev = (_plansSummary['featuredListingRevenue'] as num?) ?? 0;
+    final num premRev = (_plansSummary['premiumSubscriptionRevenue'] as num?) ?? 0;
+    final int activeSubs = (_plansSummary['activeSubscriptionsCount'] as num?)?.toInt() ?? 0;
+    final int soonSubs = (_plansSummary['expiringSoonSubscriptionsCount'] as num?)?.toInt() ?? 0;
+    final int expiredSubs = (_plansSummary['expiredSubscriptionsCount'] as num?)?.toInt() ?? 0;
+
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 680),
-          child: _sectionCard(
-            title: 'Admin-Controlled Properties Pricing',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _kpi('Total Marketplace Revenue', _fmtNgn(totalRev), _forestMid),
+              _kpi('Basic Listings (₦500)', '${_fmtNgn(basicRev)} (${_plansSummary['basicListingCount'] ?? 0})', const Color(0xFF0F766E)),
+              _kpi('Featured (₦1,000 / 14d)', '${_fmtNgn(featRev)} (${_plansSummary['featuredListingCount'] ?? 0})', const Color(0xFFB45309)),
+              _kpi('Premium Agents (₦5,000 / 30d)', '${_fmtNgn(premRev)} (${_plansSummary['premiumSubscriptionCount'] ?? 0})', const Color(0xFF1D4ED8)),
+              _kpi('Active Subs', '$activeSubs', _emerald),
+              _kpi('Expiring Soon', '$soonSubs', const Color(0xFFB45309)),
+              _kpi('Expired Subs', '$expiredSubs', _danger),
+            ],
+          ),
+          const SizedBox(height: 16),
+          _sectionCard(
+            title: 'Search & Filter Plans & Payments',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    SizedBox(
+                      width: 240,
+                      child: TextField(
+                        controller: _plansSearchCtrl,
+                        style: const TextStyle(color: _ink),
+                        decoration: const InputDecoration(
+                          labelText: 'Search agent, property, or reference',
+                          prefixIcon: Icon(Icons.search_rounded),
+                        ),
+                        onSubmitted: (_) => _reloadPlansAndPayments(),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 150,
+                      child: TextField(
+                        controller: _startDateCtrl,
+                        style: const TextStyle(color: _ink),
+                        decoration: const InputDecoration(
+                          labelText: 'Start Date',
+                          hintText: 'YYYY-MM-DD',
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 150,
+                      child: TextField(
+                        controller: _endDateCtrl,
+                        style: const TextStyle(color: _ink),
+                        decoration: const InputDecoration(
+                          labelText: 'End Date',
+                          hintText: 'YYYY-MM-DD',
+                        ),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _loadingPlans ? null : _reloadPlansAndPayments,
+                      icon: const Icon(Icons.filter_alt_rounded, size: 18),
+                      label: Text(_loadingPlans ? 'Loading...' : 'Apply Filters'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final String pt in const ['ALL', 'BASIC_LISTING', 'FEATURED_LISTING', 'AGENT_SUBSCRIPTION'])
+                      ChoiceChip(
+                        label: Text(pt == 'ALL' ? 'All Payments' : pt.replaceAll('_', ' ')),
+                        selected: _paymentTypeFilter == pt,
+                        onSelected: (_) {
+                          setState(() => _paymentTypeFilter = pt);
+                          _reloadPlansAndPayments();
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final String st in const ['ALL', 'ACTIVE', 'EXPIRING_SOON', 'EXPIRED', 'CANCELLED'])
+                      ChoiceChip(
+                        label: Text(st == 'ALL' ? 'All Subscriptions' : st.replaceAll('_', ' ')),
+                        selected: _subscriptionStatusFilter == st,
+                        onSelected: (_) {
+                          setState(() => _subscriptionStatusFilter = st);
+                          _reloadPlansAndPayments();
+                        },
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          _sectionCard(
+            title: 'Premium Agent Subscriptions (${_subscriptions.length})',
+            child: _subscriptions.isEmpty
+                ? const Text('No matching agent subscriptions.', style: TextStyle(color: _muted))
+                : Column(
+                    children: _subscriptions.map((s) {
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '${s['fullName'] ?? 'Agent'} (${s['agentCode'] ?? s['accountType'] ?? 'AGENT'})',
+                          style: const TextStyle(fontWeight: FontWeight.w700, color: _ink),
+                        ),
+                        subtitle: Text(
+                          'Start: ${_fmtIsoDate(s['startedAt'])} • Expiry: ${_fmtIsoDate(s['expiresAt'])} • Remaining: ${s['remainingDays'] ?? 0}d',
+                          style: const TextStyle(color: _muted, fontSize: 12.5),
+                        ),
+                        trailing: _statusBadge(s['status']?.toString() ?? 'NONE'),
+                      );
+                    }).toList(),
+                  ),
+          ),
+          const SizedBox(height: 14),
+          _sectionCard(
+            title: 'Agent & Owner Payment History (${_planPayments.length})',
+            child: _planPayments.isEmpty
+                ? const Text('No matching property payments yet.', style: TextStyle(color: _muted))
+                : Column(
+                    children: _planPayments.map((pay) {
+                      final Map<String, dynamic>? ag = pay['agent'] is Map
+                          ? Map<String, dynamic>.from(pay['agent'] as Map)
+                          : null;
+                      final Map<String, dynamic>? pr = pay['property'] is Map
+                          ? Map<String, dynamic>.from(pay['property'] as Map)
+                          : null;
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          '${(pay['paymentType']?.toString() ?? '').replaceAll('_', ' ')} • ${_fmtNgn((pay['amount'] as num?) ?? 0)}',
+                          style: const TextStyle(fontWeight: FontWeight.w800, color: _ink),
+                        ),
+                        subtitle: Text(
+                          '${ag?['fullName'] ?? 'User'} (${pay['accountType'] ?? 'AGENT'})'
+                          '${pr != null ? ' • ${pr['title']}' : ''}\n'
+                          'Ref: ${pay['reference'] ?? ''} • ${_fmtIsoDate(pay['createdAt'])}'
+                          '${pay['expiresAt'] != null ? ' • Exp: ${_fmtIsoDate(pay['expiresAt'])}' : ''}',
+                          style: const TextStyle(color: _muted, fontSize: 12.5),
+                        ),
+                        isThreeLine: true,
+                        trailing: _statusBadge(pay['status']?.toString() ?? 'SUCCESSFUL'),
+                      );
+                    }).toList(),
+                  ),
+          ),
+          const SizedBox(height: 14),
+          _sectionCard(
+            title: 'Head Office Pricing Configuration',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -1679,7 +1903,7 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Enable Paid Listings & Boosts'),
                   subtitle: const Text(
-                    'All fees are controlled by Head Office. Keep OFF for free listings.',
+                    'Official defaults: Basic ₦500, Featured ₦1,000 (14 days), Premium Agent ₦5,000 (30 days). All price changes are audit-logged.',
                   ),
                   value: _paidEnabled,
                   onChanged: (v) => setState(() => _paidEnabled = v),
@@ -1703,10 +1927,27 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
                   onPressed: _savingPricing ? null : _savePricing,
                   child: Text(_savingPricing ? 'Saving...' : 'Save Pricing Configuration'),
                 ),
+                if (_pricingAuditLogs.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Recent Pricing Audit Log',
+                    style: TextStyle(fontWeight: FontWeight.w800, color: _ink, fontSize: 13.5),
+                  ),
+                  const SizedBox(height: 6),
+                  ..._pricingAuditLogs.take(5).map(
+                    (log) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        '${_fmtIsoDate(log['createdAt'])} • ${log['adminEmail'] ?? 'HEAD_OFFICE'}: ${log['summary'] ?? ''}',
+                        style: const TextStyle(color: _muted, fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }

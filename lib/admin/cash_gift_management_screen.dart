@@ -223,7 +223,7 @@ class _CashGiftManagementScreenState extends State<CashGiftManagementScreen> {
                             Switch(
                               key: const Key('admin_cash_gift_toggle'),
                               value: _enabled,
-                              activeThumbColor: _emerald,
+                              activeColor: _emerald,
                               onChanged: _savingConfig ? null : _toggleEnabled,
                             ),
                           ],

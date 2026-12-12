@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'admin_manual_refunds_api.dart';
 import 'admin_transaction_history_api.dart';
 import 'admin_transaction_history_section.dart';
+import 'pending_resolution_screen.dart';
 
 @visibleForTesting
 List<MapEntry<String, String>> transactionProviderDetailFields(
@@ -1701,7 +1702,7 @@ class _AdminTransactionsScreenState extends State<AdminTransactionsScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Builder(
         builder: (BuildContext context) => TabBarView(
           children: <Widget>[
@@ -1721,6 +1722,19 @@ class _AdminTransactionsScreenState extends State<AdminTransactionsScreen> {
                 child: AdminTransactionHistorySection(api: widget.historyApi),
               ),
             ),
+            Scaffold(
+              backgroundColor: const Color(0xFFF3F7F5),
+              appBar: AppBar(
+                backgroundColor: const Color(0xFF0F766E),
+                foregroundColor: Colors.white,
+                surfaceTintColor: Colors.transparent,
+                elevation: 0,
+                title: const Text('Admin Transactions',
+                    style: TextStyle(fontWeight: FontWeight.w800)),
+                bottom: _tabs(),
+              ),
+              body: const PendingResolutionScreen(),
+            ),
             _operationalTools(),
           ],
         ),
@@ -1734,6 +1748,7 @@ class _AdminTransactionsScreenState extends State<AdminTransactionsScreen> {
         indicatorColor: Colors.white,
         tabs: <Widget>[
           Tab(text: 'All history'),
+          Tab(text: 'Pending Transactions'),
           Tab(text: 'Operational tools'),
         ],
       );

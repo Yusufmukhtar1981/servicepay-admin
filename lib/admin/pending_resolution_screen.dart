@@ -1337,6 +1337,43 @@ class _TransactionDetailDialog extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: <Widget>[
+                  if (canSuccess &&
+                      isEnabledBySavedIntent(savedIntent,
+                          PendingResolutionAction.markSuccessful))
+                    ElevatedButton.icon(
+                      key: const Key('detail_mark_successful_btn'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF0E7A5F),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 10),
+                        textStyle: const TextStyle(
+                            fontSize: 12, fontWeight: FontWeight.w800),
+                      ),
+                      onPressed: () => onChooseAction(
+                          PendingResolutionAction.markSuccessful),
+                      icon: const Icon(Icons.check_circle_outline_rounded,
+                          size: 16),
+                      label: const Text('MARK AS SUCCESSFUL'),
+                    )
+                  else
+                    _actionButton(
+                      context,
+                      'MARK AS SUCCESSFUL',
+                      Icons.verified_outlined,
+                      canSuccess,
+                      _blockReason(
+                        permission: permissions['success'] == true,
+                        eligible: success['eligible'] == true,
+                        blockers: successBlockers,
+                        fallback:
+                            'Requires explicit transaction reconciliation permission.',
+                      ),
+                      () => onChooseAction(
+                          PendingResolutionAction.markSuccessful),
+                      isEnabledBySavedIntent(savedIntent,
+                          PendingResolutionAction.markSuccessful),
+                    ),
                   _actionButton(
                     context,
                     'Verify with Provider',
@@ -1348,23 +1385,6 @@ class _TransactionDetailDialog extends StatelessWidget {
                     () => onChooseAction(PendingResolutionAction.retry),
                     isEnabledBySavedIntent(
                         savedIntent, PendingResolutionAction.retry),
-                  ),
-                  _actionButton(
-                    context,
-                    'Mark as Successful',
-                    Icons.verified_outlined,
-                    canSuccess,
-                    _blockReason(
-                      permission: permissions['success'] == true,
-                      eligible: success['eligible'] == true,
-                      blockers: successBlockers,
-                      fallback:
-                          'Requires explicit transaction reconciliation permission.',
-                    ),
-                    () =>
-                        onChooseAction(PendingResolutionAction.markSuccessful),
-                    isEnabledBySavedIntent(
-                        savedIntent, PendingResolutionAction.markSuccessful),
                   ),
                   _actionButton(
                     context,

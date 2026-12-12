@@ -217,18 +217,20 @@ class PendingResolutionApi {
         'Use submitRetry for a provider status recheck.',
       );
     }
-    if (reason.trim().length < 10 || reason.trim().length > 500) {
-      throw const PendingResolutionApiException(
-        'Reason must be between 10 and 500 characters.',
+    final int minReason =
+        action == PendingResolutionAction.markSuccessful ? 5 : 10;
+    if (reason.trim().length < minReason || reason.trim().length > 500) {
+      throw PendingResolutionApiException(
+        'Admin note must be between $minReason and 500 characters.',
       );
     }
-    if (action == PendingResolutionAction.markSuccessful &&
-        (evidenceReference.trim().length < 6 ||
-            evidenceReference.trim().length > 200 ||
-            !deliveryConfirmed)) {
-      throw const PendingResolutionApiException(
-        'A delivery confirmation and evidence reference of 6–200 characters are required.',
-      );
+    if (action == PendingResolutionAction.markSuccessful) {
+      final String ev = evidenceReference.trim();
+      if (!deliveryConfirmed || (ev.isNotEmpty && (ev.length < 3 || ev.length > 200))) {
+        throw const PendingResolutionApiException(
+          'Confirm provider delivery before marking this transaction successful.',
+        );
+      }
     }
     if (action == PendingResolutionAction.refund && !providerRiskAcknowledged) {
       throw const PendingResolutionApiException(

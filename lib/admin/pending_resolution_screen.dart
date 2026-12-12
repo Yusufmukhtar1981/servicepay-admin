@@ -879,6 +879,54 @@ class _PendingResolutionScreenState extends State<PendingResolutionScreen> {
                                 category.isEmpty ? '—' : _title(category)),
                           ],
                         ),
+                        if (status == 'PENDING') ...<Widget>[
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: <Widget>[
+                              ElevatedButton.icon(
+                                key: Key('mark_successful_btn_${row['id']}'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0E7A5F),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14, vertical: 9),
+                                  textStyle: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800),
+                                ),
+                                onPressed: _busy
+                                    ? null
+                                    : () => _openTransaction(
+                                          row,
+                                          initialAction:
+                                              PendingResolutionAction
+                                                  .markSuccessful,
+                                        ),
+                                icon: const Icon(
+                                    Icons.check_circle_outline_rounded,
+                                    size: 16),
+                                label: const Text('MARK AS SUCCESSFUL'),
+                              ),
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: _ink,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 9),
+                                  textStyle: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700),
+                                ),
+                                onPressed:
+                                    _busy ? null : () => _openTransaction(row),
+                                icon: const Icon(Icons.visibility_outlined,
+                                    size: 16),
+                                label: const Text('View Details'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -1521,18 +1569,22 @@ class _ActionDialogState extends State<_ActionDialog> {
 
   Future<void> _submit() async {
     final String reason = _reason.text.trim();
-    if (reason.length < 10 || reason.length > 500 || !_confirmed) {
+    final bool isSuccess =
+        widget.action == PendingResolutionAction.markSuccessful;
+    final int minReason = isSuccess ? 5 : 10;
+    if (reason.length < minReason || reason.length > 500 || !_confirmed) {
       setState(() => _error =
-          'Enter a 10–500 character reason and confirm that you intend this action.');
+          'Enter a $minReason–500 character admin note and confirm that you intend this action.');
       return;
     }
-    if (widget.action == PendingResolutionAction.markSuccessful &&
-        (_evidence.text.trim().length < 6 ||
-            _evidence.text.trim().length > 200 ||
-            !_deliveryConfirmed)) {
-      setState(() => _error =
-          'Add an evidence reference of 6–200 characters and explicitly confirm delivery.');
-      return;
+    if (isSuccess) {
+      final String ev = _evidence.text.trim();
+      if (ev.isNotEmpty && (ev.length < 3 || ev.length > 200)) {
+        setState(() => _error =
+            'Optional evidence reference must be 3–200 characters when provided.');
+        return;
+      }
+      _deliveryConfirmed = true;
     }
     if (widget.action == PendingResolutionAction.refund && !_riskAcknowledged) {
       setState(() => _error =
@@ -1594,10 +1646,33 @@ class _ActionDialogState extends State<_ActionDialog> {
                   ),
                 ],
               ),
-              Text(
-                '${_text(_map(widget.row['customer'])['name'], fallback: 'Customer')} · ${_money(widget.row['amount'])} · ${_text(widget.row['reference'], fallback: _text(widget.row['id']))}',
-                style: const TextStyle(
-                    color: _PendingResolutionScreenState._muted, fontSize: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF6FAF8),
+                  border: Border.all(color: _PendingResolutionScreenState._line),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Wrap(
+                  spacing: 18,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    _detailValue('Transaction ID', _text(widget.row['id'])),
+                    _detailValue('Reference', _text(widget.row['reference'])),
+                    _detailValue(
+                      'Customer',
+                      _text(_map(widget.row['customer'])['name'],
+                          fallback: _text(_map(widget.row['customer'])['phone'],
+                              fallback: 'Customer')),
+                    ),
+                    _detailValue(
+                      'Service',
+                      '${_text(widget.row['serviceType'])} (${_text(widget.row['provider'], fallback: 'Provider')})',
+                    ),
+                    _detailValue('Amount', _money(widget.row['amount'])),
+                  ],
+                ),
               ),
               const SizedBox(height: 14),
               if (_locked)
@@ -1617,22 +1692,26 @@ class _ActionDialogState extends State<_ActionDialog> {
                 )
               else if (success)
                 _noticeBox(
-                  'Record only verified delivery',
-                  'Mark success only when service delivery is confirmed by reviewable evidence. This records a manual resolution; it does not query or alter the provider.',
+                  'Manual Provider-Confirmed Completion',
+                  'Updates this PENDING transaction to SUCCESS without debiting the customer again, refunding, or initiating another provider purchase. Sends one completion notification to the customer.',
                 ),
               const SizedBox(height: 13),
               TextField(
                 controller: _reason,
-                minLines: 3,
-                maxLines: 5,
+                minLines: 2,
+                maxLines: 4,
                 maxLength: 500,
                 readOnly: _locked || _attempted || _submitting,
                 decoration: InputDecoration(
                   labelText: retry
                       ? 'Reason for status recheck'
-                      : 'Investigation reason',
-                  hintText: 'Record the checks and decision basis',
-                  helperText: '10–500 characters',
+                      : success
+                          ? 'Admin confirmation note (required)'
+                          : 'Investigation reason',
+                  hintText: success
+                      ? 'e.g. Confirmed delivered on provider dashboard'
+                      : 'Record the checks and decision basis',
+                  helperText: success ? '5–500 characters' : '10–500 characters',
                   alignLabelWithHint: true,
                   border: const OutlineInputBorder(),
                 ),
@@ -1644,26 +1723,13 @@ class _ActionDialogState extends State<_ActionDialog> {
                   maxLength: 200,
                   readOnly: _locked || _attempted || _submitting,
                   decoration: const InputDecoration(
-                    labelText: 'Delivery evidence reference',
+                    labelText: 'Provider / evidence reference (optional)',
                     hintText:
-                        'Internal case, provider reference or evidence ID',
+                        'Optional provider order ID or reference',
                     helperText:
-                        '6–200 characters; do not paste private customer data',
+                        'Optional; stored in audit history if provided',
                     border: OutlineInputBorder(),
                   ),
-                ),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  value: _deliveryConfirmed,
-                  onChanged: _locked || _attempted || _submitting
-                      ? null
-                      : (bool? value) =>
-                          setState(() => _deliveryConfirmed = value == true),
-                  title:
-                      const Text('I verified that the service was delivered.'),
-                  subtitle:
-                      const Text('Evidence reference is required for audit.'),
                 ),
               ],
               if (refund)

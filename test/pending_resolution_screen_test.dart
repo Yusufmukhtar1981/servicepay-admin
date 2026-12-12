@@ -61,6 +61,7 @@ class _PendingApi extends PendingResolutionApi {
     int limit = 20,
     String search = '',
     String type = '',
+    String provider = '',
     String from = '',
     String to = '',
     String minAmount = '',

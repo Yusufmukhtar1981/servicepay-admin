@@ -26,6 +26,7 @@ class _PendingResolutionScreenState extends State<PendingResolutionScreen> {
   String _status = 'PENDING';
   String _duration = 'ALL';
   String _type = '';
+  String _provider = '';
   int _page = 1;
   int _pages = 1;
   int _total = 0;
@@ -72,6 +73,7 @@ class _PendingResolutionScreenState extends State<PendingResolutionScreen> {
           limit: 20,
           search: _searchTerm,
           type: _type,
+          provider: _provider,
           from: _isoDay(_from) ?? '',
           to: _isoDay(_to) ?? '',
           minAmount: _minAmount.text.trim(),
@@ -609,6 +611,7 @@ class _PendingResolutionScreenState extends State<PendingResolutionScreen> {
                         'AIRTIME',
                         'DATA',
                         'ELECTRICITY',
+                        'CABLE',
                         'TV'
                       ],
                       (String value) {
@@ -620,7 +623,30 @@ class _PendingResolutionScreenState extends State<PendingResolutionScreen> {
                         'AIRTIME': 'Airtime',
                         'DATA': 'Data',
                         'ELECTRICITY': 'Electricity',
+                        'CABLE': 'Cable TV',
                         'TV': 'TV',
+                      },
+                    ),
+                    _dropdown(
+                      'Provider',
+                      _provider,
+                      const <String>[
+                        '',
+                        'TELECOM_ABODE',
+                        'CLUBKONNECT',
+                        'NELLOBYTES',
+                        'LEGACY'
+                      ],
+                      (String value) {
+                        _provider = value;
+                        _updateFilters();
+                      },
+                      labels: const <String, String>{
+                        '': 'All providers',
+                        'TELECOM_ABODE': 'Telecom Abode',
+                        'CLUBKONNECT': 'ClubKonnect',
+                        'NELLOBYTES': 'Nellobytes',
+                        'LEGACY': 'Legacy',
                       },
                     ),
                   ];
@@ -1149,8 +1175,20 @@ class _TransactionDetailDialog extends StatelessWidget {
                   _detailValue('Transaction ID', _text(transaction['id'])),
                   _detailValue('Service', _text(transaction['serviceType'])),
                   _detailValue('Provider', _text(transaction['provider'])),
+                  if (_text(transaction['providerReference']).isNotEmpty)
+                    _detailValue('Provider reference',
+                        _text(transaction['providerReference'])),
                   _detailValue('Amount', _money(transaction['amount'])),
+                  if (transaction['balanceBefore'] != null)
+                    _detailValue(
+                        'Balance before', _money(transaction['balanceBefore'])),
+                  if (transaction['balanceAfter'] != null)
+                    _detailValue(
+                        'Balance after', _money(transaction['balanceAfter'])),
                   _detailValue('Status', _text(transaction['status'])),
+                  if (_text(transaction['providerStatus']).isNotEmpty)
+                    _detailValue('Provider status',
+                        _text(transaction['providerStatus'])),
                   _detailValue('Created', _dateTime(transaction['createdAt'])),
                   _detailValue(
                       'Age', _durationText(transaction['pendingSeconds'])),
@@ -1158,6 +1196,77 @@ class _TransactionDetailDialog extends StatelessWidget {
                       'Age bucket', _title(_text(transaction['category']))),
                 ],
               ),
+              if (_map(detail['providerResponseSummary']).isNotEmpty) ...<Widget>[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF6FAF8),
+                    border: Border.all(color: _PendingResolutionScreenState._line),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      const Text(
+                        'Provider response & verification summary',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: _PendingResolutionScreenState._ink,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 18,
+                        runSpacing: 8,
+                        children: <Widget>[
+                          _detailValue(
+                            'Outcome',
+                            _text(_map(detail['providerResponseSummary'])['outcome'],
+                                fallback: 'Unconfirmed'),
+                          ),
+                          if (_text(_map(detail['providerResponseSummary'])['reason'])
+                              .isNotEmpty)
+                            _detailValue(
+                              'Reason',
+                              _text(_map(detail['providerResponseSummary'])['reason']),
+                            ),
+                          if (_map(detail['providerResponseSummary'])['httpStatus'] != null)
+                            _detailValue(
+                              'HTTP status',
+                              '${_map(detail['providerResponseSummary'])['httpStatus']}',
+                            ),
+                          _detailValue(
+                            'Verification checks',
+                            '${_map(detail['providerResponseSummary'])['reconciliationAttempts'] ?? 0}',
+                          ),
+                          if (_map(detail['providerResponseSummary'])['lastCheckedAt'] !=
+                              null)
+                            _detailValue(
+                              'Last checked',
+                              _dateTime(_map(
+                                  detail['providerResponseSummary'])['lastCheckedAt']),
+                            ),
+                        ],
+                      ),
+                      if (_text(_map(detail['providerResponseSummary'])['providerMessage'])
+                          .isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 6),
+                        Text(
+                          _text(_map(
+                              detail['providerResponseSummary'])['providerMessage']),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: _PendingResolutionScreenState._muted,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
               if (savedIntent != null) ...<Widget>[
                 const SizedBox(height: 14),
                 _noticeBox(
@@ -1182,6 +1291,18 @@ class _TransactionDetailDialog extends StatelessWidget {
                 children: <Widget>[
                   _actionButton(
                     context,
+                    'Verify with Provider',
+                    Icons.fact_check_outlined,
+                    canRetry,
+                    _text(retry['reason']).isNotEmpty
+                        ? _text(retry['reason'])
+                        : 'Queries existing provider status only; never resends the purchase.',
+                    () => onChooseAction(PendingResolutionAction.retry),
+                    isEnabledBySavedIntent(
+                        savedIntent, PendingResolutionAction.retry),
+                  ),
+                  _actionButton(
+                    context,
                     'Mark as Successful',
                     Icons.verified_outlined,
                     canSuccess,
@@ -1199,7 +1320,7 @@ class _TransactionDetailDialog extends StatelessWidget {
                   ),
                   _actionButton(
                     context,
-                    'Refund Customer',
+                    'Mark as Failed (Refund)',
                     Icons.currency_exchange_rounded,
                     canRefund,
                     _blockReason(
@@ -1216,7 +1337,7 @@ class _TransactionDetailDialog extends StatelessWidget {
                   ),
                   _actionButton(
                     context,
-                    'Retry Transaction',
+                    'Retry Verification',
                     Icons.sync_rounded,
                     canRetry,
                     _text(retry['reason']).isNotEmpty

@@ -55,9 +55,28 @@ void main() {
                 'id': 'p1',
                 'propertyCode': 'SPP-260001',
                 'title': '4 Bed Duplex Maitama',
+                'description': 'Luxury 4 bedroom duplex with 24/7 power and swimming pool.',
+                'category': 'BUY_HOUSE',
+                'transactionType': 'SALE',
                 'city': 'Abuja',
                 'state': 'FCT',
-                'price': 8500000,
+                'address': '14 Nile Street, Maitama',
+                'price': 28000000,
+                'paymentTerms': 'NEGOTIABLE',
+                'bedrooms': 4,
+                'bathrooms': 5,
+                'furnishingStatus': 'FURNISHED',
+                'features': <String>['24/7 Power', 'Borehole'],
+                'images': <Map<String, Object?>>[
+                  <String, Object?>{'url': 'https://res.cloudinary.com/demo/image/upload/v1/main.jpg'},
+                  <String, Object?>{'url': 'https://res.cloudinary.com/demo/image/upload/v1/living.jpg'},
+                ],
+                'agent': <String, Object?>{
+                  'fullName': 'Agent Musa',
+                  'accountType': 'AGENT',
+                  'agentCode': 'SPA-260001',
+                  'phone': '08031234567',
+                },
                 'status': 'PENDING_APPROVAL',
                 'viewsCount': 12,
                 'reportsCount': 0,
@@ -99,8 +118,30 @@ void main() {
     await tester.tap(find.text('Listings (1)'));
     await tester.pumpAndSettle();
     expect(find.text('4 Bed Duplex Maitama (SPP-260001)'), findsOneWidget);
+    expect(find.textContaining('₦28,000,000'), findsOneWidget);
+    expect(find.byKey(const Key('admin_listing_p1_thumb_0')), findsOneWidget);
+    expect(find.byKey(const Key('admin_listing_p1_thumb_1')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('admin_prop_approve_p1')));
+    // Open Property Review modal and inspect photos, formatted price, and full-screen gallery
+    await tester.tap(find.byKey(const Key('admin_prop_review_p1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Property Review — SPP-260001'), findsOneWidget);
+    expect(find.text('₦28,000,000'), findsOneWidget);
+    expect(find.text('Main Photo (1 / 2)'), findsOneWidget);
+    expect(find.byKey(const Key('admin_review_thumb_1')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('admin_review_thumb_1')));
+    await tester.pumpAndSettle();
+    expect(find.text('Photo 2 / 2'), findsOneWidget);
+
+    // Open full-screen image viewer and close it
+    await tester.tap(find.byKey(const Key('admin_review_fullscreen_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('admin_fullscreen_gallery_close')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('admin_fullscreen_gallery_close')));
+    await tester.pumpAndSettle();
+
+    // Approve directly from Review modal
+    await tester.tap(find.byKey(const Key('admin_review_approve_p1')));
     await tester.pumpAndSettle();
     expect(calls.any((c) => c.contains('POST') && c.contains('/listings/p1/APPROVE')), isTrue);
 

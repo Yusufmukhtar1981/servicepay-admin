@@ -27,10 +27,148 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
     with SingleTickerProviderStateMixin {
   static const Color _forestDark = Color(0xFF0B3D24);
   static const Color _forestMid = Color(0xFF14532D);
-  static const Color _emerald = Color(0xFF16A34A);
+  static const Color _emerald = Color(0xFF15803D);
   static const Color _surface = Color(0xFFF4F7F5);
+  static const Color _card = Color(0xFFFFFFFF);
   static const Color _ink = Color(0xFF0F172A);
-  static const Color _muted = Color(0xFF64748B);
+  static const Color _muted = Color(0xFF475569);
+  static const Color _border = Color(0xFFCBD5E1);
+  static const Color _borderSubtle = Color(0xFFE2E8F0);
+  static const Color _danger = Color(0xFFB91C1C);
+
+  ThemeData _adminPropertiesTheme() {
+    final ColorScheme scheme = ColorScheme.fromSeed(
+      seedColor: _forestMid,
+      brightness: Brightness.light,
+    ).copyWith(
+      primary: _forestMid,
+      onPrimary: Colors.white,
+      secondary: _emerald,
+      onSecondary: Colors.white,
+      surface: _card,
+      onSurface: _ink,
+      onSurfaceVariant: _muted,
+      outline: _border,
+      error: _danger,
+      onError: Colors.white,
+    );
+    final OutlineInputBorder enabled = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: const BorderSide(color: _border, width: 1.2),
+    );
+    final OutlineInputBorder focused = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: const BorderSide(color: _forestDark, width: 2.0),
+    );
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: _surface,
+      canvasColor: _card,
+      textSelectionTheme: const TextSelectionThemeData(
+        cursorColor: _forestDark,
+        selectionColor: Color(0x4416A34A),
+      ),
+      cardTheme: CardThemeData(
+        color: _card,
+        surfaceTintColor: Colors.transparent,
+        elevation: 1,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: const BorderSide(color: _borderSubtle),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: _card,
+        border: enabled,
+        enabledBorder: enabled,
+        focusedBorder: focused,
+        labelStyle: const TextStyle(color: _muted, fontWeight: FontWeight.w600),
+        floatingLabelStyle: const TextStyle(color: _forestDark, fontWeight: FontWeight.w700),
+        hintStyle: const TextStyle(color: Color(0xFF64748B)),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: _forestMid,
+          foregroundColor: Colors.white,
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: _forestDark,
+          side: const BorderSide(color: _forestMid),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: _forestDark,
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: _card,
+        selectedColor: _forestMid,
+        checkmarkColor: Colors.white,
+        side: const BorderSide(color: _border),
+        labelStyle: const TextStyle(color: _ink, fontWeight: FontWeight.w700, fontSize: 12),
+        secondaryLabelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 12),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: _card,
+        surfaceTintColor: Colors.transparent,
+        titleTextStyle: const TextStyle(color: _ink, fontSize: 18, fontWeight: FontWeight.w800),
+        contentTextStyle: const TextStyle(color: _ink, fontSize: 14),
+      ),
+      listTileTheme: const ListTileThemeData(
+        textColor: _ink,
+        iconColor: _forestMid,
+      ),
+    );
+  }
+
+  Widget _statusBadge(String status) {
+    final String upper = status.trim().toUpperCase();
+    final Color bg;
+    final Color fg;
+    final Color border;
+    if (upper.contains('AVAILABLE') || upper.contains('APPROVED') || upper.contains('VERIFIED') || upper.contains('ACTIVE') || upper.contains('RESOLVED')) {
+      bg = const Color(0xFFECFDF5);
+      fg = const Color(0xFF065F46);
+      border = const Color(0xFFA7F3D0);
+    } else if (upper.contains('PENDING') || upper.contains('OPEN')) {
+      bg = const Color(0xFFFFFBEB);
+      fg = const Color(0xFF92400E);
+      border = const Color(0xFFFDE68A);
+    } else if (upper.contains('REJECTED') || upper.contains('SUSPENDED')) {
+      bg = const Color(0xFFFEF2F2);
+      fg = _danger;
+      border = const Color(0xFFFCA5A5);
+    } else if (upper.contains('RENTED') || upper.contains('SOLD')) {
+      bg = const Color(0xFFEFF6FF);
+      fg = const Color(0xFF1E40AF);
+      border = const Color(0xFFBFDBFE);
+    } else {
+      bg = const Color(0xFFF1F5F9);
+      fg = _ink;
+      border = _border;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: border),
+      ),
+      child: Text(
+        status.replaceAll('_', ' '),
+        style: TextStyle(color: fg, fontSize: 11.5, fontWeight: FontWeight.w800),
+      ),
+    );
+  }
 
   late final PropertiesManagementApi _api;
   late final TabController _tabController;
@@ -139,30 +277,741 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
     }
   }
 
+  List<String> _extractImageUrls(Map<String, dynamic> p) {
+    final dynamic raw = p['images'];
+    if (raw is! List) return <String>[];
+    final List<String> urls = <String>[];
+    for (final dynamic item in raw) {
+      final String url = item is Map
+          ? (item['url']?.toString().trim() ?? '')
+          : item.toString().trim();
+      if (url.isNotEmpty) urls.add(url);
+    }
+    return urls;
+  }
+
+  String _formatPaymentTerms(String? terms) {
+    switch ((terms ?? '').toUpperCase()) {
+      case 'ANNUAL':
+        return '/ year';
+      case 'MONTHLY':
+        return '/ month';
+      case 'DAILY':
+        return '/ night';
+      case 'OUTRIGHT':
+        return 'Outright Sale';
+      case 'INSTALLMENT':
+        return 'Installment';
+      case 'NEGOTIABLE':
+        return 'Negotiable';
+      default:
+        return terms?.replaceAll('_', ' ') ?? '';
+    }
+  }
+
+  Widget _networkImageBox(
+    String url, {
+    BoxFit fit = BoxFit.cover,
+    double? width,
+    double? height,
+    bool compactError = false,
+  }) {
+    return Image.network(
+      url,
+      width: width,
+      height: height,
+      fit: fit,
+      loadingBuilder: (BuildContext ctx, Widget child, ImageChunkEvent? progress) {
+        if (progress == null) return child;
+        final double? value = progress.expectedTotalBytes != null &&
+                progress.expectedTotalBytes! > 0
+            ? progress.cumulativeBytesLoaded / progress.expectedTotalBytes!
+            : null;
+        return Container(
+          width: width,
+          height: height,
+          color: const Color(0xFFE2E8F0),
+          alignment: Alignment.center,
+          child: SizedBox(
+            width: compactError ? 20 : 28,
+            height: compactError ? 20 : 28,
+            child: CircularProgressIndicator(
+              value: value,
+              strokeWidth: 2.2,
+              color: _forestMid,
+            ),
+          ),
+        );
+      },
+      errorBuilder: (BuildContext ctx, Object err, StackTrace? st) {
+        return Container(
+          width: width,
+          height: height,
+          color: const Color(0xFFFEE2E2),
+          padding: const EdgeInsets.all(6),
+          alignment: Alignment.center,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.broken_image_outlined,
+                color: _danger,
+                size: compactError ? 20 : 34,
+              ),
+              if (!compactError) ...[
+                const SizedBox(height: 6),
+                const Text(
+                  'Unable to load property photo. Check image URL or network connection.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: _danger,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _openFullScreenGallery({
+    required List<String> images,
+    required String title,
+    int initialIndex = 0,
+  }) async {
+    if (images.isEmpty) return;
+    final PageController pageCtrl = PageController(initialPage: initialIndex);
+    int current = initialIndex;
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.92),
+      builder: (BuildContext ctx) => Theme(
+        data: _adminPropertiesTheme(),
+        child: StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setLocal) => Dialog.fullscreen(
+            backgroundColor: Colors.black,
+            child: SafeArea(
+              child: Column(
+                children: [
+                  Container(
+                    color: _forestDark,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              Text(
+                                'Photo ${current + 1} of ${images.length}${current == 0 ? ' • Main Photo' : ''}',
+                                style: const TextStyle(
+                                  color: Color(0xFFD1FAE5),
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          key: const Key('admin_fullscreen_gallery_close'),
+                          tooltip: 'Close full screen',
+                          icon: const Icon(Icons.close_rounded, color: Colors.white),
+                          onPressed: () => Navigator.of(ctx).pop(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        PageView.builder(
+                          controller: pageCtrl,
+                          itemCount: images.length,
+                          onPageChanged: (int i) => setLocal(() => current = i),
+                          itemBuilder: (_, int i) => InteractiveViewer(
+                            minScale: 0.8,
+                            maxScale: 4.0,
+                            child: Center(
+                              child: _networkImageBox(
+                                images[i],
+                                fit: BoxFit.contain,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (images.length > 1 && current > 0)
+                          Positioned(
+                            left: 12,
+                            child: Material(
+                              color: Colors.black54,
+                              shape: const CircleBorder(),
+                              child: IconButton(
+                                key: const Key('admin_fullscreen_prev_btn'),
+                                icon: const Icon(Icons.chevron_left_rounded, color: Colors.white, size: 32),
+                                onPressed: () => pageCtrl.previousPage(
+                                  duration: const Duration(milliseconds: 200),
+                                  curve: Curves.easeOut,
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (images.length > 1 && current < images.length - 1)
+                          Positioned(
+                            right: 12,
+                            child: Material(
+                              color: Colors.black54,
+                              shape: const CircleBorder(),
+                              child: IconButton(
+                                key: const Key('admin_fullscreen_next_btn'),
+                                icon: const Icon(Icons.chevron_right_rounded, color: Colors.white, size: 32),
+                                onPressed: () => pageCtrl.nextPage(
+                                  duration: const Duration(milliseconds: 200),
+                                  curve: Curves.easeOut,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    pageCtrl.dispose();
+  }
+
+  Future<void> _openPropertyReviewDialog(Map<String, dynamic> p) async {
+    final String id = p['id'].toString();
+    final String title = p['title']?.toString() ?? 'Property Listing';
+    final String code = p['propertyCode']?.toString() ?? '';
+    final List<String> images = _extractImageUrls(p);
+    final List<String> features = (p['features'] is List)
+        ? (p['features'] as List).map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        : <String>[];
+    final Map<String, dynamic>? agent =
+        p['agent'] is Map ? Map<String, dynamic>.from(p['agent'] as Map) : null;
+    final PageController pageCtrl = PageController();
+    int activeIdx = 0;
+    bool busy = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => Theme(
+        data: _adminPropertiesTheme(),
+        child: StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setLocal) => Dialog(
+            backgroundColor: _card,
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 760, maxHeight: 820),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    color: _forestDark,
+                    padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.fact_check_outlined, color: Colors.white, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Property Review${code.isNotEmpty ? ' — $code' : ''}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Close',
+                          onPressed: busy ? null : () => Navigator.of(ctx).pop(),
+                          icon: const Icon(Icons.close_rounded, color: Colors.white),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          // Property Photo Gallery Preview
+                          if (images.isEmpty)
+                            Container(
+                              height: 150,
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFFBEB),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: const Color(0xFFFDE68A)),
+                              ),
+                              alignment: Alignment.center,
+                              child: const Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.no_photography_outlined, size: 36, color: Color(0xFF92400E)),
+                                  SizedBox(height: 6),
+                                  Text(
+                                    'No property photos uploaded for this listing.',
+                                    style: TextStyle(
+                                      color: Color(0xFF92400E),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else ...[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: Container(
+                                height: 240,
+                                color: const Color(0xFFE2E8F0),
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    PageView.builder(
+                                      controller: pageCtrl,
+                                      itemCount: images.length,
+                                      onPageChanged: (int i) => setLocal(() => activeIdx = i),
+                                      itemBuilder: (_, int i) => GestureDetector(
+                                        key: Key('admin_review_main_photo_$i'),
+                                        onTap: () => _openFullScreenGallery(
+                                          images: images,
+                                          title: title,
+                                          initialIndex: i,
+                                        ),
+                                        child: _networkImageBox(images[i], fit: BoxFit.cover),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      top: 10,
+                                      left: 10,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: _forestDark.withValues(alpha: 0.88),
+                                          borderRadius: BorderRadius.circular(20),
+                                        ),
+                                        child: Text(
+                                          activeIdx == 0
+                                              ? 'Main Photo (1 / ${images.length})'
+                                              : 'Photo ${activeIdx + 1} / ${images.length}',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Positioned(
+                                      bottom: 10,
+                                      right: 10,
+                                      child: FilledButton.icon(
+                                        key: const Key('admin_review_fullscreen_btn'),
+                                        style: FilledButton.styleFrom(
+                                          backgroundColor: Colors.black.withValues(alpha: 0.72),
+                                          foregroundColor: Colors.white,
+                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                          minimumSize: const Size(0, 34),
+                                        ),
+                                        onPressed: () => _openFullScreenGallery(
+                                          images: images,
+                                          title: title,
+                                          initialIndex: activeIdx,
+                                        ),
+                                        icon: const Icon(Icons.fullscreen_rounded, size: 18),
+                                        label: const Text('Full Screen', style: TextStyle(fontSize: 12)),
+                                      ),
+                                    ),
+                                    if (images.length > 1 && activeIdx > 0)
+                                      Positioned(
+                                        left: 8,
+                                        top: 0,
+                                        bottom: 0,
+                                        child: Center(
+                                          child: Material(
+                                            color: Colors.black54,
+                                            shape: const CircleBorder(),
+                                            child: IconButton(
+                                              icon: const Icon(Icons.chevron_left_rounded, color: Colors.white),
+                                              onPressed: () => pageCtrl.previousPage(
+                                                duration: const Duration(milliseconds: 200),
+                                                curve: Curves.easeOut,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    if (images.length > 1 && activeIdx < images.length - 1)
+                                      Positioned(
+                                        right: 8,
+                                        top: 0,
+                                        bottom: 0,
+                                        child: Center(
+                                          child: Material(
+                                            color: Colors.black54,
+                                            shape: const CircleBorder(),
+                                            child: IconButton(
+                                              icon: const Icon(Icons.chevron_right_rounded, color: Colors.white),
+                                              onPressed: () => pageCtrl.nextPage(
+                                                duration: const Duration(milliseconds: 200),
+                                                curve: Curves.easeOut,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (images.length > 1) ...[
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                height: 68,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: images.length,
+                                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                                  itemBuilder: (_, int i) {
+                                    final bool selected = i == activeIdx;
+                                    return GestureDetector(
+                                      key: Key('admin_review_thumb_$i'),
+                                      onTap: () {
+                                        pageCtrl.animateToPage(
+                                          i,
+                                          duration: const Duration(milliseconds: 200),
+                                          curve: Curves.easeOut,
+                                        );
+                                        setLocal(() => activeIdx = i);
+                                      },
+                                      child: Container(
+                                        width: 84,
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(
+                                            color: selected ? _forestMid : _border,
+                                            width: selected ? 2.4 : 1,
+                                          ),
+                                        ),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: _networkImageBox(
+                                          images[i],
+                                          width: 84,
+                                          height: 68,
+                                          compactError: true,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ],
+                          const SizedBox(height: 14),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  title,
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                    color: _ink,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _statusBadge('${p['status'] ?? ''}'),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 4,
+                            children: [
+                              Text(
+                                _fmtNgn((p['price'] as num?) ?? 0),
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w900,
+                                  color: _forestMid,
+                                ),
+                              ),
+                              if ((p['paymentTerms']?.toString() ?? '').isNotEmpty)
+                                Text(
+                                  _formatPaymentTerms(p['paymentTerms']?.toString()),
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: _muted,
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            [
+                              p['address'],
+                              p['neighborhood'],
+                              p['lga'],
+                              p['city'],
+                              p['state'],
+                            ]
+                                .where((e) => e != null && e.toString().trim().isNotEmpty)
+                                .join(', '),
+                            style: const TextStyle(fontSize: 13.5, color: _muted),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              if ((p['category']?.toString() ?? '').isNotEmpty)
+                                Chip(label: Text('${p['category']}'.replaceAll('_', ' '))),
+                              if ((p['transactionType']?.toString() ?? '').isNotEmpty)
+                                Chip(label: Text('${p['transactionType']}')),
+                              if (((p['bedrooms'] as num?) ?? 0) > 0)
+                                Chip(label: Text('${p['bedrooms']} Bedrooms')),
+                              if (((p['bathrooms'] as num?) ?? 0) > 0)
+                                Chip(label: Text('${p['bathrooms']} Bathrooms')),
+                              if ((p['furnishingStatus']?.toString() ?? '').isNotEmpty)
+                                Chip(label: Text('${p['furnishingStatus']}'.replaceAll('_', ' '))),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'Description',
+                            style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: _ink),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            (p['description']?.toString().trim().isNotEmpty ?? false)
+                                ? p['description'].toString()
+                                : 'No description provided.',
+                            style: const TextStyle(fontSize: 13.5, color: _ink, height: 1.45),
+                          ),
+                          if (features.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            const Text(
+                              'Features & Facilities',
+                              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: _ink),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: features
+                                  .map(
+                                    (f) => Chip(
+                                      backgroundColor: const Color(0xFFECFDF5),
+                                      side: const BorderSide(color: Color(0xFFA7F3D0)),
+                                      label: Text(
+                                        f,
+                                        style: const TextStyle(
+                                          color: Color(0xFF065F46),
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          ],
+                          if (agent != null) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: _surface,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: _borderSubtle),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Submitted By',
+                                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: _ink),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${agent['fullName'] ?? 'Agent'}${(agent['accountType']?.toString().isNotEmpty ?? false) ? ' (${agent['accountType']})' : ''}${(agent['agentCode']?.toString().isNotEmpty ?? false) ? ' • ${agent['agentCode']}' : ''}',
+                                    style: const TextStyle(fontWeight: FontWeight.w700, color: _ink),
+                                  ),
+                                  if ((agent['phone']?.toString().isNotEmpty ?? false) ||
+                                      (agent['businessName']?.toString().isNotEmpty ?? false))
+                                    Text(
+                                      [agent['businessName'], agent['phone']]
+                                          .where((e) => e != null && e.toString().trim().isNotEmpty)
+                                          .join(' • '),
+                                      style: const TextStyle(fontSize: 12.5, color: _muted),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          if ((p['rejectionReason']?.toString() ?? '').isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFEF2F2),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: const Color(0xFFFCA5A5)),
+                              ),
+                              child: Text(
+                                'Rejection reason: ${p['rejectionReason']}',
+                                style: const TextStyle(color: _danger, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  Container(
+                    decoration: const BoxDecoration(
+                      color: _surface,
+                      border: Border(top: BorderSide(color: _borderSubtle)),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    child: Wrap(
+                      alignment: WrapAlignment.end,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        TextButton(
+                          onPressed: busy ? null : () => Navigator.of(ctx).pop(),
+                          child: const Text('Close'),
+                        ),
+                        OutlinedButton(
+                          key: Key('admin_review_reject_$id'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: _danger,
+                            side: const BorderSide(color: _danger),
+                          ),
+                          onPressed: busy
+                              ? null
+                              : () async {
+                                  final String? r = await _askReason('Reject Property');
+                                  if (r == null || r.isEmpty) return;
+                                  setLocal(() => busy = true);
+                                  try {
+                                    await _api.moderateProperty(id, 'REJECT', reason: r);
+                                    if (ctx.mounted) Navigator.of(ctx).pop();
+                                    if (mounted) _snack('Property rejected.');
+                                    await _loadAll();
+                                  } catch (e) {
+                                    setLocal(() => busy = false);
+                                    if (mounted) _snack(e.toString(), error: true);
+                                  }
+                                },
+                          child: const Text('Reject'),
+                        ),
+                        FilledButton(
+                          key: Key('admin_review_approve_$id'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _emerald,
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: busy
+                              ? null
+                              : () async {
+                                  setLocal(() => busy = true);
+                                  try {
+                                    await _api.moderateProperty(id, 'APPROVE');
+                                    if (ctx.mounted) Navigator.of(ctx).pop();
+                                    if (mounted) _snack('Property approved.');
+                                    await _loadAll();
+                                  } catch (e) {
+                                    setLocal(() => busy = false);
+                                    if (mounted) _snack(e.toString(), error: true);
+                                  }
+                                },
+                          child: const Text('Approve Listing'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    pageCtrl.dispose();
+  }
+
   Future<String?> _askReason(String title) async {
     final TextEditingController ctrl = TextEditingController();
     final String? res = await showDialog<String>(
       context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 3,
-          decoration: const InputDecoration(
-            labelText: 'Reason',
-            border: OutlineInputBorder(),
+      builder: (BuildContext ctx) => Theme(
+        data: _adminPropertiesTheme(),
+        child: AlertDialog(
+          title: Text(title),
+          content: SingleChildScrollView(
+            child: TextField(
+              controller: ctrl,
+              maxLines: 3,
+              minLines: 2,
+              textAlignVertical: TextAlignVertical.top,
+              scrollPadding: const EdgeInsets.only(bottom: 140),
+              style: const TextStyle(color: _ink),
+              decoration: const InputDecoration(
+                labelText: 'Reason',
+                alignLabelWithHint: true,
+              ),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: _forestMid,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+              child: const Text('Confirm'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: const Text('Confirm'),
-          ),
-        ],
       ),
     );
     ctrl.dispose();
@@ -198,61 +1047,74 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
     bool sending = false;
     await showDialog<void>(
       context: context,
-      builder: (BuildContext ctx) => StatefulBuilder(
-        builder: (BuildContext ctx, StateSetter setLocal) => AlertDialog(
-          title: const Text('Notify Properties Agents'),
-          content: SizedBox(
-            width: 440,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Announcement Title',
-                    border: OutlineInputBorder(),
-                  ),
+      builder: (BuildContext ctx) => Theme(
+        data: _adminPropertiesTheme(),
+        child: StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setLocal) => AlertDialog(
+            title: const Text('Notify Properties Agents'),
+            content: SizedBox(
+              width: 440,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: titleCtrl,
+                      scrollPadding: const EdgeInsets.only(bottom: 120),
+                      style: const TextStyle(color: _ink),
+                      decoration: const InputDecoration(
+                        labelText: 'Announcement Title',
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: msgCtrl,
+                      maxLines: 4,
+                      minLines: 3,
+                      textAlignVertical: TextAlignVertical.top,
+                      scrollPadding: const EdgeInsets.only(bottom: 140),
+                      style: const TextStyle(color: _ink),
+                      decoration: const InputDecoration(
+                        labelText: 'Message',
+                        alignLabelWithHint: true,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: msgCtrl,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Message',
-                    border: OutlineInputBorder(),
-                  ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: sending ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _forestMid,
+                  foregroundColor: Colors.white,
                 ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: sending ? null : () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: _forestMid),
-              onPressed: sending
-                  ? null
-                  : () async {
-                      setLocal(() => sending = true);
-                      try {
-                        final Map<String, dynamic> r = await _api.sendAnnouncement(
-                          title: titleCtrl.text.trim(),
-                          message: msgCtrl.text.trim(),
-                        );
-                        if (ctx.mounted) Navigator.of(ctx).pop();
-                        if (mounted) {
-                          _snack('Announcement sent to ${r['delivered'] ?? 0} active agents.');
+                onPressed: sending
+                    ? null
+                    : () async {
+                        setLocal(() => sending = true);
+                        try {
+                          final Map<String, dynamic> r = await _api.sendAnnouncement(
+                            title: titleCtrl.text.trim(),
+                            message: msgCtrl.text.trim(),
+                          );
+                          if (ctx.mounted) Navigator.of(ctx).pop();
+                          if (mounted) {
+                            _snack('Announcement sent to ${r['delivered'] ?? 0} active agents.');
+                          }
+                        } catch (e) {
+                          setLocal(() => sending = false);
+                          if (mounted) _snack(e.toString(), error: true);
                         }
-                      } catch (e) {
-                        setLocal(() => sending = false);
-                        if (mounted) _snack(e.toString(), error: true);
-                      }
-                    },
-              child: const Text('Send Notification'),
-            ),
-          ],
+                      },
+                child: const Text('Send Notification'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -263,70 +1125,77 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
   void _snack(String msg, {bool error = false}) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(msg),
-        backgroundColor: error ? Colors.red.shade700 : _forestMid,
+        content: Text(
+          msg,
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+        ),
+        backgroundColor: error ? _danger : _forestMid,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: _surface,
-      appBar: AppBar(
-        backgroundColor: _forestDark,
-        foregroundColor: Colors.white,
-        title: const Text('Properties Management'),
-        actions: [
-          TextButton.icon(
-            onPressed: _openAnnouncementDialog,
-            icon: const Icon(Icons.campaign_outlined, color: Colors.white, size: 18),
-            label: const Text('Announce', style: TextStyle(color: Colors.white)),
-          ),
-          IconButton(
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh_rounded),
-            onPressed: _loadAll,
-          ),
-        ],
-        bottom: TabBar(
-          controller: _tabController,
-          isScrollable: true,
-          indicatorColor: Colors.white,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white70,
-          tabs: [
-            const Tab(text: 'Overview & Analytics'),
-            Tab(text: 'Listings (${_listings.length})'),
-            Tab(text: 'Agents (${_agents.length})'),
-            const Tab(text: 'Pricing'),
-            Tab(text: 'Fraud Reports (${_reports.length})'),
+    return Theme(
+      data: _adminPropertiesTheme(),
+      child: Scaffold(
+        backgroundColor: _surface,
+        appBar: AppBar(
+          backgroundColor: _forestDark,
+          foregroundColor: Colors.white,
+          title: const Text('Properties Management'),
+          actions: [
+            TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              onPressed: _openAnnouncementDialog,
+              icon: const Icon(Icons.campaign_outlined, color: Colors.white, size: 18),
+              label: const Text('Announce', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+            ),
+            IconButton(
+              tooltip: 'Refresh',
+              icon: const Icon(Icons.refresh_rounded),
+              onPressed: _loadAll,
+            ),
           ],
+          bottom: TabBar(
+            controller: _tabController,
+            isScrollable: true,
+            indicatorColor: Colors.white,
+            labelColor: Colors.white,
+            unselectedLabelColor: const Color(0xFFD1FAE5),
+            tabs: [
+              const Tab(text: 'Overview & Analytics'),
+              Tab(text: 'Listings (${_listings.length})'),
+              Tab(text: 'Agents (${_agents.length})'),
+              const Tab(text: 'Pricing'),
+              Tab(text: 'Fraud Reports (${_reports.length})'),
+            ],
+          ),
         ),
-      ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
+        body: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: _ink)),
+                        const SizedBox(height: 12),
+                        FilledButton(onPressed: _loadAll, child: const Text('Retry')),
+                      ],
+                    ),
+                  )
+                : TabBarView(
+                    controller: _tabController,
                     children: [
-                      Text(_error!, textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      FilledButton(onPressed: _loadAll, child: const Text('Retry')),
+                      _buildOverviewTab(),
+                      _buildListingsTab(),
+                      _buildAgentsTab(),
+                      _buildPricingTab(),
+                      _buildReportsTab(),
                     ],
                   ),
-                )
-              : TabBarView(
-                  controller: _tabController,
-                  children: [
-                    _buildOverviewTab(),
-                    _buildListingsTab(),
-                    _buildAgentsTab(),
-                    _buildPricingTab(),
-                    _buildReportsTab(),
-                  ],
-                ),
+      ),
     );
   }
 
@@ -431,6 +1300,7 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
                   itemBuilder: (_, int i) {
                     final Map<String, dynamic> p = _listings[i];
                     final String id = p['id'].toString();
+                    final List<String> images = _extractImageUrls(p);
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       child: Padding(
@@ -441,26 +1311,133 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
                             Row(
                               children: [
                                 Expanded(
-                                  child: Text(
-                                    '${p['title']} (${p['propertyCode']})',
-                                    style: const TextStyle(fontWeight: FontWeight.w800),
+                                  child: InkWell(
+                                    onTap: () => _openPropertyReviewDialog(p),
+                                    child: Text(
+                                      '${p['title']} (${p['propertyCode']})',
+                                      style: const TextStyle(fontWeight: FontWeight.w800, color: _ink, fontSize: 15),
+                                    ),
                                   ),
                                 ),
-                                Chip(label: Text('${p['status']}')),
+                                const SizedBox(width: 8),
+                                _statusBadge('${p['status']}'),
                               ],
                             ),
+                            const SizedBox(height: 4),
                             Text(
-                              '${_fmtNgn((p['price'] as num?) ?? 0)} • ${p['city']}, ${p['state']} • Views: ${p['viewsCount'] ?? 0} • Reports: ${p['reportsCount'] ?? 0}',
-                              style: const TextStyle(fontSize: 12, color: _muted),
+                              '${_fmtNgn((p['price'] as num?) ?? 0)}${(p['paymentTerms']?.toString().isNotEmpty ?? false) ? ' ${_formatPaymentTerms(p['paymentTerms']?.toString())}' : ''} • ${p['city']}, ${p['state']} • Views: ${p['viewsCount'] ?? 0} • Reports: ${p['reportsCount'] ?? 0}',
+                              style: const TextStyle(fontSize: 12.5, color: _muted, fontWeight: FontWeight.w600),
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 10),
+                            if (images.isNotEmpty)
+                              SizedBox(
+                                height: 74,
+                                child: ListView.separated(
+                                  scrollDirection: Axis.horizontal,
+                                  itemCount: images.length > 5 ? 5 : images.length,
+                                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                                  itemBuilder: (_, int imgIdx) {
+                                    final bool isOverflowTile = imgIdx == 4 && images.length > 5;
+                                    return GestureDetector(
+                                      key: Key('admin_listing_${id}_thumb_$imgIdx'),
+                                      onTap: () => _openFullScreenGallery(
+                                        images: images,
+                                        title: p['title']?.toString() ?? 'Property Photos',
+                                        initialIndex: imgIdx,
+                                      ),
+                                      child: Container(
+                                        width: 96,
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(color: _border),
+                                        ),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            _networkImageBox(
+                                              images[imgIdx],
+                                              width: 96,
+                                              height: 74,
+                                              compactError: true,
+                                            ),
+                                            if (imgIdx == 0)
+                                              Positioned(
+                                                bottom: 3,
+                                                left: 3,
+                                                child: Container(
+                                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                                  decoration: BoxDecoration(
+                                                    color: _forestDark.withValues(alpha: 0.85),
+                                                    borderRadius: BorderRadius.circular(4),
+                                                  ),
+                                                  child: const Text(
+                                                    'Main',
+                                                    style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
+                                                  ),
+                                                ),
+                                              ),
+                                            if (isOverflowTile)
+                                              Container(
+                                                color: Colors.black54,
+                                                alignment: Alignment.center,
+                                                child: Text(
+                                                  '+${images.length - 4}',
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 16,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              )
+                            else
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFFBEB),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: const Color(0xFFFDE68A)),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.no_photography_outlined, size: 15, color: Color(0xFF92400E)),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'No photos uploaded',
+                                      style: TextStyle(
+                                        color: Color(0xFF92400E),
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            const SizedBox(height: 10),
                             Wrap(
                               spacing: 8,
                               runSpacing: 6,
                               children: [
+                                OutlinedButton.icon(
+                                  key: Key('admin_prop_review_$id'),
+                                  onPressed: () => _openPropertyReviewDialog(p),
+                                  icon: const Icon(Icons.photo_library_outlined, size: 16),
+                                  label: Text('Review & Photos (${images.length})'),
+                                ),
                                 FilledButton(
                                   key: Key('admin_prop_approve_$id'),
-                                  style: FilledButton.styleFrom(backgroundColor: _emerald),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: _emerald,
+                                    foregroundColor: Colors.white,
+                                  ),
                                   onPressed: () async {
                                     await _api.moderateProperty(id, 'APPROVE');
                                     _snack('Property approved.');
@@ -569,10 +1546,11 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
                                 Expanded(
                                   child: Text(
                                     '${a['fullName']} (${a['accountType']})${(a['agentCode']?.toString().isNotEmpty ?? false) ? ' • ${a['agentCode']}' : ''}',
-                                    style: const TextStyle(fontWeight: FontWeight.w800),
+                                    style: const TextStyle(fontWeight: FontWeight.w800, color: _ink),
                                   ),
                                 ),
-                                Chip(label: Text('${a['kycStatus']} • ${a['status']}')),
+                                const SizedBox(width: 8),
+                                _statusBadge('${a['kycStatus']} • ${a['status']}'),
                               ],
                             ),
                             Text(
@@ -600,44 +1578,50 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
                                     onPressed: () {
                                       showDialog<void>(
                                         context: context,
-                                        builder: (BuildContext ctx) => AlertDialog(
-                                          title: Text('KYC Review — ${a['fullName']}'),
-                                          content: SingleChildScrollView(
-                                            child: Column(
-                                              mainAxisSize: MainAxisSize.min,
-                                              crossAxisAlignment: CrossAxisAlignment.start,
-                                              children: [
-                                                Text('ID Type: ${a['kycIdType'] ?? '-'}'),
-                                                Text('ID Number: ${a['kycIdNumber'] ?? '-'}'),
-                                                Text('Office: ${a['officeAddress'] ?? '-'}'),
-                                                const SizedBox(height: 10),
-                                                if (a['profilePhotoUrl']?.toString().isNotEmpty ?? false) ...[
-                                                  const Text('Profile Photo:', style: TextStyle(fontWeight: FontWeight.w700)),
-                                                  const SizedBox(height: 4),
-                                                  Image.network(a['profilePhotoUrl'].toString(), height: 140, fit: BoxFit.contain),
+                                        builder: (BuildContext ctx) => Theme(
+                                          data: _adminPropertiesTheme(),
+                                          child: AlertDialog(
+                                            title: Text('KYC Review — ${a['fullName']}'),
+                                            content: SingleChildScrollView(
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                crossAxisAlignment: CrossAxisAlignment.start,
+                                                children: [
+                                                  Text('ID Type: ${a['kycIdType'] ?? '-'}', style: const TextStyle(color: _ink)),
+                                                  Text('ID Number: ${a['kycIdNumber'] ?? '-'}', style: const TextStyle(color: _ink)),
+                                                  Text('Office: ${a['officeAddress'] ?? '-'}', style: const TextStyle(color: _ink)),
                                                   const SizedBox(height: 10),
+                                                  if (a['profilePhotoUrl']?.toString().isNotEmpty ?? false) ...[
+                                                    const Text('Profile Photo:', style: TextStyle(fontWeight: FontWeight.w700, color: _ink)),
+                                                    const SizedBox(height: 4),
+                                                    Image.network(a['profilePhotoUrl'].toString(), height: 140, fit: BoxFit.contain),
+                                                    const SizedBox(height: 10),
+                                                  ],
+                                                  if (a['kycDocumentUrl']?.toString().isNotEmpty ?? false) ...[
+                                                    const Text('KYC Document:', style: TextStyle(fontWeight: FontWeight.w700, color: _ink)),
+                                                    const SizedBox(height: 4),
+                                                    Image.network(a['kycDocumentUrl'].toString(), height: 220, fit: BoxFit.contain),
+                                                  ],
                                                 ],
-                                                if (a['kycDocumentUrl']?.toString().isNotEmpty ?? false) ...[
-                                                  const Text('KYC Document:', style: TextStyle(fontWeight: FontWeight.w700)),
-                                                  const SizedBox(height: 4),
-                                                  Image.network(a['kycDocumentUrl'].toString(), height: 220, fit: BoxFit.contain),
-                                                ],
-                                              ],
+                                              ),
                                             ),
+                                            actions: [
+                                              TextButton(
+                                                onPressed: () => Navigator.of(ctx).pop(),
+                                                child: const Text('Close'),
+                                              ),
+                                            ],
                                           ),
-                                          actions: [
-                                            TextButton(
-                                              onPressed: () => Navigator.of(ctx).pop(),
-                                              child: const Text('Close'),
-                                            ),
-                                          ],
                                         ),
                                       );
                                     },
                                     label: const Text('Review KYC'),
                                   ),
                                 FilledButton(
-                                  style: FilledButton.styleFrom(backgroundColor: _emerald),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: _emerald,
+                                    foregroundColor: Colors.white,
+                                  ),
                                   onPressed: () async {
                                     await _api.moderateAgent(id, 'VERIFY');
                                     _snack('${a['accountType'] == 'OWNER' ? 'Owner' : 'Agent'} approved.');
@@ -713,6 +1697,7 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
                   key: const Key('admin_prop_save_pricing_btn'),
                   style: FilledButton.styleFrom(
                     backgroundColor: _forestMid,
+                    foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
                   onPressed: _savingPricing ? null : _savePricing,
@@ -752,23 +1737,27 @@ class _PropertiesManagementScreenState extends State<PropertiesManagementScreen>
                     Expanded(
                       child: Text(
                         '${r['reason']} • ${prop?['title'] ?? 'Property'}',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
+                        style: const TextStyle(fontWeight: FontWeight.w800, color: _ink),
                       ),
                     ),
-                    Chip(label: Text('${r['status']}')),
+                    const SizedBox(width: 8),
+                    _statusBadge('${r['status']}'),
                   ],
                 ),
                 if ((r['details']?.toString() ?? '').isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Text(r['details'].toString()),
+                    child: Text(r['details'].toString(), style: const TextStyle(color: _ink)),
                   ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   children: [
                     FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _danger,
+                        foregroundColor: Colors.white,
+                      ),
                       onPressed: () async {
                         await _api.reviewReport(
                           id,

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'admin_permissions.dart';
 import 'cash_gift_management_api.dart';
+import 'login_screen.dart';
 
 class CashGiftManagementScreen extends StatefulWidget {
   const CashGiftManagementScreen({super.key, this.api});
@@ -25,6 +27,7 @@ class _CashGiftManagementScreenState extends State<CashGiftManagementScreen> {
 
   bool _loading = true;
   bool _savingConfig = false;
+  bool _sessionExpired = false;
   String? _error;
 
   bool _enabled = true;
@@ -51,6 +54,7 @@ class _CashGiftManagementScreenState extends State<CashGiftManagementScreen> {
   Future<void> _loadAll() async {
     setState(() {
       _loading = true;
+      _sessionExpired = false;
       _error = null;
     });
     try {
@@ -101,11 +105,25 @@ class _CashGiftManagementScreenState extends State<CashGiftManagementScreen> {
       });
     } catch (e) {
       if (!mounted) return;
+      final isExpired = e is CashGiftAdminApiException && e.isAuthExpired;
+      final msg = e is CashGiftAdminApiException
+          ? e.message
+          : e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
       setState(() {
-        _error = e.toString();
+        _sessionExpired = isExpired;
+        _error = msg;
         _loading = false;
       });
     }
+  }
+
+  Future<void> _signInAgain() async {
+    await AdminSessionStore.clearSession();
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute<void>(builder: (_) => const AdminLoginScreen()),
+      (_) => false,
+    );
   }
 
   Future<void> _toggleEnabled(bool value) async {
@@ -129,9 +147,19 @@ class _CashGiftManagementScreenState extends State<CashGiftManagementScreen> {
       await _loadAll();
     } catch (e) {
       if (!mounted) return;
-      setState(() => _savingConfig = false);
+      final isExpired = e is CashGiftAdminApiException && e.isAuthExpired;
+      final msg = e is CashGiftAdminApiException
+          ? e.message
+          : e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+      setState(() {
+        _savingConfig = false;
+        if (isExpired) {
+          _sessionExpired = true;
+          _error = msg;
+        }
+      });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to update setting: $e')),
+        SnackBar(content: Text('Failed to update setting: $msg')),
       );
     }
   }
@@ -168,16 +196,75 @@ class _CashGiftManagementScreenState extends State<CashGiftManagementScreen> {
           ? const Center(child: CircularProgressIndicator(color: _emerald))
           : _error != null
               ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(_error!, style: const TextStyle(color: _danger)),
-                      const SizedBox(height: 12),
-                      ElevatedButton(
-                        onPressed: _loadAll,
-                        child: const Text('Retry'),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 460),
+                    child: Container(
+                      margin: const EdgeInsets.all(24),
+                      padding: const EdgeInsets.all(24),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFFD1E7DD)),
                       ),
-                    ],
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _sessionExpired
+                                ? Icons.lock_clock_outlined
+                                : Icons.error_outline_rounded,
+                            size: 42,
+                            color: _sessionExpired ? _amber : _danger,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            _sessionExpired
+                                ? 'Session Expired'
+                                : 'Unable to Load Cash Gift Management',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800,
+                              color: _forest,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _error!,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: _sessionExpired
+                                  ? const Color(0xFF4B6359)
+                                  : _danger,
+                              fontSize: 14,
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              if (_sessionExpired)
+                                ElevatedButton.icon(
+                                  key: const Key('cash_gift_sign_in_again_btn'),
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: _forest,
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  onPressed: _signInAgain,
+                                  icon: const Icon(Icons.login_rounded),
+                                  label: const Text('Sign In Again'),
+                                ),
+                              OutlinedButton(
+                                onPressed: _loadAll,
+                                child: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 )
               : SingleChildScrollView(

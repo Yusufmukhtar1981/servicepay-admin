@@ -5,6 +5,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'admin_api_configuration.dart';
 
+class CashGiftAdminApiException implements Exception {
+  const CashGiftAdminApiException(
+    this.message, {
+    this.statusCode,
+    this.code,
+  });
+
+  final String message;
+  final int? statusCode;
+  final String? code;
+
+  bool get isAuthExpired => statusCode == 401;
+  bool get isForbidden => statusCode == 403;
+
+  @override
+  String toString() => message;
+}
+
 class CashGiftAdminApi {
   CashGiftAdminApi({
     http.Client? client,
@@ -18,18 +36,49 @@ class CashGiftAdminApi {
   final String _baseUrl;
   final Future<String?> Function()? _tokenLoader;
 
-  Future<Map<String, String>> _headers() async {
-    String? token;
+  static const List<String> _tokenKeys = <String>[
+    'auth_token',
+    'token',
+    'access_token',
+    'accessToken',
+    'jwt_token',
+    'jwt',
+    'admin_token',
+  ];
+
+  Future<String> _loadToken() async {
+    String raw = '';
     if (_tokenLoader != null) {
-      token = await _tokenLoader!();
+      raw = (await _tokenLoader!() ?? '').trim();
     } else {
       final prefs = await SharedPreferences.getInstance();
-      token = prefs.getString('token');
+      for (final key in _tokenKeys) {
+        final candidate = (prefs.getString(key) ?? '').trim();
+        if (candidate.isNotEmpty) {
+          raw = candidate;
+          break;
+        }
+      }
+    }
+    if (raw.toLowerCase().startsWith('bearer ')) {
+      raw = raw.substring(7).trim();
+    }
+    return raw;
+  }
+
+  Future<Map<String, String>> _headers() async {
+    final token = await _loadToken();
+    if (token.isEmpty) {
+      throw const CashGiftAdminApiException(
+        'Your admin session has expired. Please sign in again to access Cash Gift Management.',
+        statusCode: 401,
+        code: 'SESSION_EXPIRED',
+      );
     }
     return <String, String>{
       'Content-Type': 'application/json',
       'Accept': 'application/json',
-      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      'Authorization': 'Bearer $token',
     };
   }
 
@@ -40,8 +89,29 @@ class CashGiftAdminApi {
       if (parsed is Map) body = Map<String, dynamic>.from(parsed);
     } catch (_) {}
     if (res.statusCode >= 200 && res.statusCode < 300) return body;
-    throw Exception(
-      body['message']?.toString() ?? 'Request failed (HTTP ${res.statusCode}).',
+    final code = body['code']?.toString();
+    if (res.statusCode == 401) {
+      throw CashGiftAdminApiException(
+        'Your admin session has expired or is invalid. Please sign in again to access Cash Gift Management.',
+        statusCode: 401,
+        code: code ?? 'SESSION_EXPIRED',
+      );
+    }
+    if (res.statusCode == 403) {
+      throw CashGiftAdminApiException(
+        body['message']?.toString().trim().isNotEmpty == true
+            ? body['message'].toString().trim()
+            : 'You do not have permission to access Cash Gift Management.',
+        statusCode: 403,
+        code: code ?? 'FORBIDDEN',
+      );
+    }
+    throw CashGiftAdminApiException(
+      body['message']?.toString().trim().isNotEmpty == true
+          ? body['message'].toString().trim()
+          : 'Request failed (HTTP ${res.statusCode}).',
+      statusCode: res.statusCode,
+      code: code,
     );
   }
 

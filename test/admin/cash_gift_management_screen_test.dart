@@ -191,4 +191,95 @@ void main() {
     expect(find.textContaining('Exception:'), findsNothing);
     expect(find.byKey(const Key('cash_gift_sign_in_again_btn')), findsNothing);
   });
+
+  testWidgets(
+      'Admin CashGiftManagementScreen displays Gift Link analytics and filters by Gift Links mode',
+      (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'auth_token': 'head-office-jwt-links',
+    });
+
+    String? requestedMode;
+    final mockClient = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/admin/cash-gifts/overview')) {
+        return http.Response(
+          jsonEncode(<String, dynamic>{
+            'success': true,
+            'data': <String, dynamic>{
+              'config': <String, dynamic>{'enabled': true},
+              'summary': <String, dynamic>{
+                'totalGiftVolume': 15000,
+                'successfulCount': 2,
+                'failedCount': 0,
+                'reversedCount': 1,
+              },
+              'giftLinks': <String, dynamic>{
+                'totalLinks': 3,
+                'pendingCount': 1,
+                'pendingReservedVolume': 7500,
+                'claimedCount': 1,
+                'claimedVolume': 5000,
+                'expiredCount': 0,
+                'cancelledCount': 1,
+                'refundedCount': 0,
+              },
+              'analytics': <String, dynamic>{'byOccasion': <dynamic>[]},
+            },
+          }),
+          200,
+        );
+      }
+      if (path.endsWith('/admin/cash-gifts/audit')) {
+        return http.Response(
+          jsonEncode(<String, dynamic>{
+            'success': true,
+            'data': <String, dynamic>{'logs': <dynamic>[]},
+          }),
+          200,
+        );
+      }
+      requestedMode = req.url.queryParameters['deliveryMode'];
+      return http.Response(
+        jsonEncode(<String, dynamic>{
+          'success': true,
+          'data': <String, dynamic>{
+            'gifts': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'reference': 'SPGL-ADM-001',
+                'deliveryMode': 'LINK',
+                'senderName': 'Amina Yusuf',
+                'senderPhone': '08011112222',
+                'recipientName': '',
+                'recipientPhone': '',
+                'amount': 7500,
+                'occasion': 'Birthday',
+                'status': 'PENDING',
+                'giftStatus': 'PENDING',
+              },
+            ],
+          },
+        }),
+        200,
+      );
+    });
+
+    final api = CashGiftAdminApi(
+      client: mockClient,
+      baseUrl: 'https://api.test/api',
+    );
+    await tester
+        .pumpWidget(MaterialApp(home: CashGiftManagementScreen(api: api)));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('admin_gift_link_analytics')), findsOneWidget);
+    expect(find.text('ServicePay Gift Link Analytics'), findsOneWidget);
+    expect(find.text('₦7,500'), findsOneWidget);
+    expect(find.textContaining('SPGL-ADM-001'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('admin_cash_gift_mode_link')));
+    await tester.tap(find.byKey(const Key('admin_cash_gift_mode_link')));
+    await tester.pumpAndSettle();
+    expect(requestedMode, 'LINK');
+  });
 }

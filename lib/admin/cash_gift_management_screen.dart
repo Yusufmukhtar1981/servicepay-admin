@@ -32,10 +32,12 @@ class _CashGiftManagementScreenState extends State<CashGiftManagementScreen> {
 
   bool _enabled = true;
   Map<String, dynamic> _summary = <String, dynamic>{};
+  Map<String, dynamic> _giftLinks = <String, dynamic>{};
   List<Map<String, dynamic>> _byOccasion = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _gifts = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _auditLogs = <Map<String, dynamic>>[];
   String _statusFilter = '';
+  String _deliveryModeFilter = '';
 
   @override
   void initState() {
@@ -66,6 +68,7 @@ class _CashGiftManagementScreenState extends State<CashGiftManagementScreen> {
         _api.listGifts(
           search: _searchCtrl.text.trim(),
           status: _statusFilter,
+          deliveryMode: _deliveryModeFilter,
           startDate: _startDateCtrl.text.trim(),
           endDate: _endDateCtrl.text.trim(),
         ),
@@ -87,6 +90,9 @@ class _CashGiftManagementScreenState extends State<CashGiftManagementScreen> {
         _enabled = cfg['enabled'] != false;
         _summary = ov['summary'] is Map
             ? Map<String, dynamic>.from(ov['summary'] as Map)
+            : <String, dynamic>{};
+        _giftLinks = ov['giftLinks'] is Map
+            ? Map<String, dynamic>.from(ov['giftLinks'] as Map)
             : <String, dynamic>{};
         _byOccasion = rawOcc is List
             ? rawOcc
@@ -344,6 +350,58 @@ class _CashGiftManagementScreenState extends State<CashGiftManagementScreen> {
                           ),
                         ],
                       ),
+                      if (_giftLinks.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        Container(
+                          key: const Key('admin_gift_link_analytics'),
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFD1E7DD)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'ServicePay Gift Link Analytics',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: _forest,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 12,
+                                runSpacing: 12,
+                                children: [
+                                  _kpiCard(
+                                    'Total Gift Links',
+                                    '${_giftLinks['totalLinks'] ?? 0}',
+                                    _forest,
+                                  ),
+                                  _kpiCard(
+                                    'Pending Reserved',
+                                    _fmtNgn(_giftLinks['pendingReservedVolume'] ?? 0),
+                                    const Color(0xFF2563EB),
+                                  ),
+                                  _kpiCard(
+                                    'Claimed Links',
+                                    '${_giftLinks['claimedCount'] ?? 0}',
+                                    _emerald,
+                                  ),
+                                  _kpiCard(
+                                    'Cancelled / Refunded',
+                                    '${((_giftLinks['cancelledCount'] ?? 0) as num) + ((_giftLinks['refundedCount'] ?? 0) as num)}',
+                                    _amber,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (_byOccasion.isNotEmpty) ...[
                         const SizedBox(height: 16),
                         Container(
@@ -460,8 +518,40 @@ class _CashGiftManagementScreenState extends State<CashGiftManagementScreen> {
                             const SizedBox(height: 10),
                             Wrap(
                               spacing: 8,
+                              runSpacing: 6,
+                              children: <MapEntry<String, String>>[
+                                const MapEntry<String, String>('', 'All Types'),
+                                const MapEntry<String, String>('DIRECT', 'Direct Gifts'),
+                                const MapEntry<String, String>('LINK', 'Gift Links'),
+                              ].map((entry) {
+                                final selected = _deliveryModeFilter == entry.key;
+                                return ChoiceChip(
+                                  key: Key('admin_cash_gift_mode_${entry.key.isEmpty ? "all" : entry.key.toLowerCase()}'),
+                                  label: Text(entry.value),
+                                  selected: selected,
+                                  selectedColor: _forest,
+                                  labelStyle: TextStyle(
+                                    color: selected ? Colors.white : _forest,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  onSelected: (_) {
+                                    setState(() => _deliveryModeFilter = entry.key);
+                                    _loadAll();
+                                  },
+                                );
+                              }).toList(),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
                               children: <String>[
                                 '',
+                                'PENDING',
+                                'CLAIMED',
+                                'EXPIRED',
+                                'CANCELLED',
+                                'REFUNDED',
                                 'SUCCESS',
                                 'FAILED',
                                 'REVERSED',
@@ -513,23 +603,40 @@ class _CashGiftManagementScreenState extends State<CashGiftManagementScreen> {
                               )
                             else
                               ..._gifts.map((g) {
-                                final st =
-                                    (g['status']?.toString() ?? '').toUpperCase();
-                                final color = st == 'SUCCESS'
+                                final isLink =
+                                    (g['deliveryMode']?.toString() ?? 'DIRECT')
+                                            .toUpperCase() ==
+                                        'LINK';
+                                final st = isLink
+                                    ? (g['giftStatus']?.toString() ??
+                                            g['status']?.toString() ??
+                                            'PENDING')
+                                        .toUpperCase()
+                                    : (g['status']?.toString() ?? '')
+                                        .toUpperCase();
+                                final color = (st == 'SUCCESS' || st == 'CLAIMED')
                                     ? _emerald
-                                    : st == 'REVERSED'
+                                    : (st == 'REVERSED' ||
+                                            st == 'REFUNDED' ||
+                                            st == 'EXPIRED')
                                         ? _amber
-                                        : _danger;
+                                        : st == 'PENDING'
+                                            ? const Color(0xFF2563EB)
+                                            : _danger;
+                                final recName =
+                                    (g['recipientName']?.toString().trim().isNotEmpty == true)
+                                        ? g['recipientName'].toString()
+                                        : (isLink ? 'Unclaimed Link' : '—');
                                 return ListTile(
                                   contentPadding: EdgeInsets.zero,
                                   title: Text(
-                                    '${g['senderName']} → ${g['recipientName']} • ${_fmtNgn(g['amount'])}',
+                                    '${g['senderName']} → $recName • ${_fmtNgn(g['amount'])}',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                   subtitle: Text(
-                                    '${g['occasion']} • Ref: ${g['reference']} • ${g['senderPhone']} → ${g['recipientPhone']}',
+                                    '${isLink ? "Gift Link • " : ""}${g['occasion']} • Ref: ${g['reference']} • ${g['senderPhone']} → ${g['recipientPhone'] ?? ""}',
                                     style: const TextStyle(fontSize: 12),
                                   ),
                                   trailing: Container(

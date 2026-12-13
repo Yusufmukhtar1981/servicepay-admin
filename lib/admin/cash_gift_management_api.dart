@@ -137,6 +137,8 @@ class CashGiftAdminApi {
   Future<Map<String, dynamic>> listGifts({
     String search = '',
     String status = '',
+    String giftStatus = '',
+    String deliveryMode = '',
     String startDate = '',
     String endDate = '',
     int page = 1,
@@ -146,6 +148,8 @@ class CashGiftAdminApi {
       'limit': '50',
       if (search.trim().isNotEmpty) 'search': search.trim(),
       if (status.isNotEmpty) 'status': status,
+      if (giftStatus.isNotEmpty) 'giftStatus': giftStatus,
+      if (deliveryMode.isNotEmpty) 'deliveryMode': deliveryMode,
       if (startDate.isNotEmpty) 'startDate': startDate,
       if (endDate.isNotEmpty) 'endDate': endDate,
     };

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'admin_data_providers_api.dart';
@@ -24,6 +26,8 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
 
   bool _loading = true;
   bool _busy = false;
+  final Set<String> _refreshingProviders = <String>{};
+  Timer? _balanceTimer;
   String? _error;
 
   Map<String, dynamic> _config = <String, dynamic>{};
@@ -44,12 +48,40 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
   void initState() {
     super.initState();
     _loadAll();
+    // Auto-refresh provider balances every 60 seconds while dashboard is open
+    // (backend 45s TTL cache respects provider rate limits).
+    _balanceTimer = Timer.periodic(const Duration(seconds: 60), (_) {
+      if (mounted && !_loading && !_busy) {
+        _silentRefreshOverview();
+      }
+    });
   }
 
   @override
   void dispose() {
+    _balanceTimer?.cancel();
     _tabs.dispose();
     super.dispose();
+  }
+
+  Future<void> _silentRefreshOverview() async {
+    try {
+      final overview = await _api.getOverview();
+      if (!mounted) return;
+      setState(() {
+        _config = overview['config'] is Map
+            ? Map<String, dynamic>.from(overview['config'] as Map)
+            : _config;
+        _vtugateLiveRoutingActive = overview['vtugateLiveRoutingActive'] == true;
+        _providers = _mapList(overview['providers']);
+        _alerts = _mapList(overview['alerts']);
+        _rateLimit = overview['rateLimit'] is Map
+            ? Map<String, dynamic>.from(overview['rateLimit'] as Map)
+            : _rateLimit;
+      });
+    } catch (_) {
+      // Silent background refresh keeps last rendered state intact.
+    }
   }
 
   Future<void> _loadAll() async {
@@ -138,6 +170,77 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  String _fmtDateTime(dynamic iso) {
+    final raw = iso?.toString().trim() ?? '';
+    if (raw.isEmpty) return 'Never';
+    final dt = DateTime.tryParse(raw)?.toLocal();
+    if (dt == null) return raw;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${dt.year}-${two(dt.month)}-${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}:${two(dt.second)}';
+  }
+
+  String _fmtBalanceValue(dynamic rawBalance, {String? status, bool stale = false}) {
+    final normStatus = (status ?? '').toUpperCase();
+    if (normStatus == 'UNAVAILABLE' || rawBalance == null) {
+      return 'Balance unavailable';
+    }
+    final formatted = _fmtNgn(rawBalance);
+    if (formatted == '—') return 'Balance unavailable';
+    return (stale || normStatus == 'STALE') ? '$formatted (Stale)' : formatted;
+  }
+
+  Future<void> _runRefreshBalance(String provider, {String? mode}) async {
+    setState(() => _refreshingProviders.add(provider));
+    try {
+      await _api.refreshBalance(provider: provider, mode: mode);
+      _snack('$provider balance refreshed.');
+      await _silentRefreshOverview();
+    } catch (e) {
+      _snack('Failed to refresh $provider balance: $e', error: true);
+    } finally {
+      if (mounted) setState(() => _refreshingProviders.remove(provider));
+    }
+  }
+
+  Future<void> _showThresholdDialog(String providerCode, String displayName, num currentThreshold) async {
+    final controller = TextEditingController(text: currentThreshold.toStringAsFixed(0));
+    final saved = await showDialog<num>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('$displayName Low-Balance Threshold'),
+        content: TextField(
+          controller: controller,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+            labelText: 'Warning threshold (NGN)',
+            prefixText: '₦ ',
+            helperText: 'Default is ₦10,000. Alert displays when LIVE balance drops below this amount.',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: _forest, foregroundColor: Colors.white),
+            onPressed: () {
+              final parsed = num.tryParse(controller.text.replaceAll(',', '').trim());
+              if (parsed == null || parsed < 0) return;
+              Navigator.of(ctx).pop(parsed);
+            },
+            child: const Text('Save Threshold'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (saved == null) return;
+    await _patchConfig(
+      <String, dynamic>{
+        'lowBalanceThresholds': <String, dynamic>{providerCode: saved},
+      },
+      '$displayName low-balance threshold updated to ${_fmtNgn(saved)}.',
+    );
   }
 
   Future<void> _runTestConnection(String provider, {String? mode}) async {
@@ -397,7 +500,7 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
                                 ),
                       ),
                       Text(
-                        'Rate Limit Window: ${_rateLimit['usedInWindow'] ?? 0}/${_rateLimit['maxPerMinute'] ?? 55} req/min',
+                        'Rate Limit Window: ${_rateLimit['usedInWindow'] ?? 0}/${_rateLimit['maxPerMinute'] ?? 55} req/min  •  Auto-refresh: every 60s',
                         style: const TextStyle(color: _muted, fontSize: 12, fontWeight: FontWeight.w600),
                       ),
                     ],
@@ -421,9 +524,27 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
     final enabled = p['enabled'] == true;
     final connected = p['connected'] == true;
     final mode = p['mode']?.toString() ?? 'LIVE';
+    final isRefreshing = _refreshingProviders.contains(code);
     final metrics = p['metrics'] is Map
         ? Map<String, dynamic>.from(p['metrics'] as Map)
         : <String, dynamic>{};
+
+    final num threshold = p['lowBalanceThreshold'] is num
+        ? p['lowBalanceThreshold'] as num
+        : (num.tryParse(p['lowBalanceThreshold']?.toString() ?? '') ?? 10000);
+    final bool isLowBalance = p['isLowBalance'] == true;
+
+    final String liveStatus = (p['liveBalanceStatus'] ?? p['balanceStatus'] ?? 'UNAVAILABLE').toString().toUpperCase();
+    final bool liveStale = p['liveBalanceStale'] == true || p['balanceStale'] == true;
+    final dynamic liveBalanceRaw = p.containsKey('liveBalance') ? p['liveBalance'] : p['walletBalance'];
+    final dynamic liveUpdatedAt = p['liveBalanceUpdatedAt'] ?? p['balanceUpdatedAt'];
+
+    final String balanceBadgeText = liveStatus == 'AVAILABLE'
+        ? 'LIVE BALANCE'
+        : (liveStatus == 'STALE' ? 'STALE BALANCE' : 'BALANCE UNAVAILABLE');
+    final Color balanceBadgeColor = liveStatus == 'AVAILABLE'
+        ? _emerald
+        : (liveStatus == 'STALE' ? const Color(0xFFD97706) : const Color(0xFFDC2626));
 
     return Card(
       key: Key('provider_card_$code'),
@@ -452,7 +573,9 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
                           _pill(role, role == 'PRIMARY' ? _forest : const Color(0xFF2563EB)),
                           _pill(connected ? 'CONNECTED' : 'DISCONNECTED',
                               connected ? _emerald : const Color(0xFFDC2626)),
+                          _pill(balanceBadgeText, balanceBadgeColor),
                           _pill(mode, mode == 'LIVE' ? const Color(0xFF0F766E) : const Color(0xFFD97706)),
+                          if (isLowBalance) _pill('LOW BALANCE', const Color(0xFFDC2626)),
                         ],
                       ),
                     ],
@@ -473,11 +596,42 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
               ],
             ),
             const Divider(height: 20),
+            // Clearly separated LIVE (and for VTUGATE, SANDBOX) wallet balance boxes
+            Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              children: [
+                _balanceBox(
+                  key: Key('live_balance_box_$code'),
+                  title: 'LIVE Wallet Balance (NGN)',
+                  value: _fmtBalanceValue(liveBalanceRaw, status: liveStatus, stale: liveStale),
+                  subtitle: 'Last updated: ${_fmtDateTime(liveUpdatedAt)}',
+                  accentColor: liveStatus == 'AVAILABLE'
+                      ? (isLowBalance ? const Color(0xFFDC2626) : _forest)
+                      : balanceBadgeColor,
+                  badge: 'LIVE',
+                ),
+                if (code == 'VTUGATE')
+                  _balanceBox(
+                    key: const Key('sandbox_balance_box_VTUGATE'),
+                    title: 'SANDBOX Wallet Balance (NGN)',
+                    value: _fmtBalanceValue(
+                      p['sandboxBalance'],
+                      status: p['sandboxBalanceStatus']?.toString(),
+                      stale: p['sandboxBalanceStale'] == true,
+                    ),
+                    subtitle: 'Last updated: ${_fmtDateTime(p['sandboxBalanceUpdatedAt'])}',
+                    accentColor: const Color(0xFFD97706),
+                    badge: 'SANDBOX',
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 16,
               runSpacing: 10,
               children: [
-                _metricTile('Wallet Balance', _fmtNgn(p['walletBalance'])),
+                _metricTile('Low-Balance Alert', _fmtNgn(threshold)),
                 _metricTile('Success Rate (30d)',
                     metrics['successRate'] != null ? '${metrics['successRate']}%' : '—'),
                 _metricTile('Avg Latency',
@@ -485,8 +639,8 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
                 if (code == 'VTUGATE') ...[
                   _metricTile('Available Plans', '${p['availablePlansCount'] ?? 0}'),
                   _metricTile('Unavailable Plans', '${p['unavailablePlansCount'] ?? 0}'),
-                  _metricTile('Last Sync', p['lastSyncedAt']?.toString() ?? 'Never'),
-                  _metricTile('KYC Status', p['kycStatus']?.toString() ?? '—'),
+                  _metricTile('Last Sync', _fmtDateTime(p['lastSyncedAt'])),
+                  _metricTile('KYC Status', p['liveKycStatus']?.toString() ?? p['kycStatus']?.toString() ?? '—'),
                 ],
               ],
             ),
@@ -502,6 +656,27 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
               spacing: 8,
               runSpacing: 8,
               children: [
+                ElevatedButton.icon(
+                  key: Key('refresh_balance_btn_$code'),
+                  style: ElevatedButton.styleFrom(backgroundColor: _forest, foregroundColor: Colors.white),
+                  onPressed: (_busy || isRefreshing)
+                      ? null
+                      : () => _runRefreshBalance(code, mode: code == 'VTUGATE' ? 'ALL' : 'LIVE'),
+                  icon: isRefreshing
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.account_balance_wallet_outlined, size: 16),
+                  label: Text(isRefreshing ? 'Refreshing...' : 'Refresh Balance'),
+                ),
+                OutlinedButton.icon(
+                  key: Key('set_threshold_btn_$code'),
+                  onPressed: _busy ? null : () => _showThresholdDialog(code, name, threshold),
+                  icon: const Icon(Icons.notifications_active_outlined, size: 16),
+                  label: const Text('Low-Balance Alert'),
+                ),
                 OutlinedButton.icon(
                   key: Key('test_connection_btn_$code'),
                   onPressed: _busy ? null : () => _runTestConnection(code, mode: mode),
@@ -533,6 +708,47 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _balanceBox({
+    Key? key,
+    required String title,
+    required String value,
+    required String subtitle,
+    required Color accentColor,
+    required String badge,
+  }) {
+    return Container(
+      key: key,
+      constraints: const BoxConstraints(minWidth: 220),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: accentColor.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accentColor.withValues(alpha: 0.28)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _pill(badge, accentColor),
+              const SizedBox(width: 6),
+              Text(title, style: const TextStyle(color: _muted, fontSize: 11, fontWeight: FontWeight.w700)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            value,
+            style: TextStyle(color: accentColor, fontSize: 18, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 2),
+          Text(subtitle, style: const TextStyle(color: _muted, fontSize: 10, fontWeight: FontWeight.w600)),
+        ],
       ),
     );
   }

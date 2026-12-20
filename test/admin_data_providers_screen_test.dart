@@ -7,17 +7,27 @@ import 'package:http/testing.dart';
 import 'package:servicepay_app/admin/admin_data_providers_api.dart';
 import 'package:servicepay_app/admin/admin_data_providers_screen.dart';
 import 'package:servicepay_app/admin/fintech_screen_registry.dart';
+import 'package:servicepay_app/admin/main_navigation.dart';
 
 void main() {
+  test('Data Providers sidebar navigation is strictly HEAD_OFFICE only', () {
+    expect(canAccessProviderManagementNavigation(role: 'HEAD_OFFICE'), isTrue);
+    expect(canAccessProviderManagementNavigation(role: 'head_office'), isTrue);
+    expect(canAccessProviderManagementNavigation(role: 'BRANCH_MANAGER'), isFalse);
+    expect(canAccessProviderManagementNavigation(role: 'SUPPORT'), isFalse);
+    expect(canAccessProviderManagementNavigation(role: 'CUSTOMER'), isFalse);
+  });
+
   test('Fintech Control Center registry routes Data Providers to AdminDataProvidersScreen', () {
     final screen = fintechScreenForTitle('Data Providers');
     expect(screen, isA<AdminDataProvidersScreen>());
   });
 
-  testWidgets('Admin Data Providers renders Telecom Abode & VTUGATE cards, triggers Sync Now and Test Connection',
+  testWidgets('Admin Data Providers renders Telecom Abode & VTUGATE cards, LIVE/SANDBOX balances, unavailable/stale handling, and Refresh Balance',
       (tester) async {
     bool syncCalled = false;
     bool testConnCalled = false;
+    bool refreshBalanceCalled = false;
 
     final mockClient = MockClient((req) async {
       final path = req.url.path;
@@ -45,7 +55,13 @@ void main() {
                   'enabled': true,
                   'mode': 'LIVE',
                   'connected': true,
-                  'walletBalance': 45000,
+                  'walletBalance': 82384.10,
+                  'liveBalance': 82384.10,
+                  'balanceStatus': 'AVAILABLE',
+                  'balanceStale': false,
+                  'balanceUpdatedAt': '2026-12-20T19:00:00.000Z',
+                  'lowBalanceThreshold': 10000,
+                  'isLowBalance': false,
                   'metrics': <String, dynamic>{'successRate': 99.1, 'avgProcessingTimeMs': 1800},
                 },
                 <String, dynamic>{
@@ -55,10 +71,19 @@ void main() {
                   'enabled': false,
                   'mode': 'SANDBOX',
                   'connected': true,
-                  'walletBalance': 0,
+                  'walletBalance': 5907.50,
+                  'liveBalance': null,
+                  'liveBalanceStatus': 'UNAVAILABLE',
+                  'liveBalanceStale': false,
+                  'sandboxBalance': 5907.50,
+                  'sandboxBalanceStatus': 'AVAILABLE',
+                  'sandboxBalanceStale': false,
+                  'sandboxBalanceUpdatedAt': '2026-12-20T19:00:00.000Z',
+                  'lowBalanceThreshold': 10000,
+                  'isLowBalance': false,
                   'availablePlansCount': 591,
                   'unavailablePlansCount': 0,
-                  'kycStatus': 'pending',
+                  'kycStatus': 'approved',
                   'metrics': <String, dynamic>{'successRate': null, 'avgProcessingTimeMs': null},
                 },
               ],
@@ -67,6 +92,13 @@ void main() {
           }),
           200,
           headers: const <String, String>{'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      if (path.endsWith('/admin/data-providers/refresh-balance')) {
+        refreshBalanceCalled = true;
+        return http.Response(
+          jsonEncode(<String, dynamic>{'success': true, 'message': 'Provider balance refresh completed.'}),
+          200,
         );
       }
       if (path.endsWith('/admin/data-providers/plans')) {
@@ -133,7 +165,15 @@ void main() {
     expect(find.text('Data Providers'), findsOneWidget);
     expect(find.text('Telecom Abode'), findsOneWidget);
     expect(find.text('VTUGATE'), findsOneWidget);
+    expect(find.text('₦82,384.10'), findsOneWidget);
+    expect(find.text('₦5,907.50'), findsOneWidget);
+    expect(find.text('Balance unavailable'), findsOneWidget);
     expect(find.textContaining('VTUGATE Live Customer Routing is DISABLED'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('refresh_balance_btn_TELECOM_ABODE')));
+    await tester.tap(find.byKey(const Key('refresh_balance_btn_TELECOM_ABODE')));
+    await tester.pumpAndSettle();
+    expect(refreshBalanceCalled, isTrue);
 
     await tester.tap(find.byKey(const Key('data_providers_sync_now_btn')));
     await tester.pumpAndSettle();

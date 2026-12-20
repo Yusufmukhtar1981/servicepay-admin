@@ -96,6 +96,23 @@ class AdminDataProvidersApi {
     return _decode(res);
   }
 
+  Future<Map<String, dynamic>> refreshBalance({
+    required String provider,
+    String? mode,
+  }) async {
+    final res = await _client
+        .post(
+          Uri.parse('$_baseUrl/admin/data-providers/refresh-balance'),
+          headers: await _headers(),
+          body: jsonEncode(<String, dynamic>{
+            'provider': provider,
+            if (mode != null) 'mode': mode,
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
+    return _decode(res);
+  }
+
   Future<Map<String, dynamic>> syncPlans({String? mode}) async {
     final res = await _client
         .post(

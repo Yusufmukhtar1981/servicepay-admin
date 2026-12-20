@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'admin_delivery_center_api.dart';
+import 'admin_delivery_document_actions.dart';
 
 class AdminDeliveryCenterScreen extends StatefulWidget {
   const AdminDeliveryCenterScreen({
@@ -974,6 +975,193 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
     );
   }
 
+  Future<void> _openDocumentPreviewDialog(
+    Map<String, dynamic> order, {
+    required bool initialWaybill,
+  }) async {
+    bool isWaybill = initialWaybill;
+    String paperFormat = 'a4';
+    bool busy = false;
+    final String orderId = order['_id'].toString();
+    final String tracking = order['trackingNumber']?.toString() ?? orderId;
+    final Map<String, dynamic>? office = order['officeSnapshot'] is Map
+        ? Map<String, dynamic>.from(order['officeSnapshot'] as Map)
+        : null;
+    final Map<String, dynamic>? mgr = order['managerSnapshot'] is Map
+        ? Map<String, dynamic>.from(order['managerSnapshot'] as Map)
+        : null;
+    final String orderSource = (order['orderSource']?.toString() ?? 'ONLINE_APP').toUpperCase();
+    final String orderTypeLabel = orderSource.startsWith('OFFLINE') ? 'OFFLINE ORDER' : 'ONLINE ORDER';
+
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setDlg) {
+          final String docLabel = isWaybill ? 'Waybill' : 'Receipt';
+          final String fileName =
+              'servicepay-${isWaybill ? 'waybill' : 'receipt'}-${tracking.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_')}-$paperFormat.pdf';
+
+          Future<void> runAction(String mode) async {
+            if (busy) return;
+            setDlg(() => busy = true);
+            try {
+              if (mode == 'download') {
+                final Uint8List pdf = await _api.getDocumentPdfBytes(
+                  orderId,
+                  waybill: isWaybill,
+                  format: paperFormat,
+                );
+                final String msg = await downloadDeliveryPdfBytes(pdf, fileName);
+                _snack(msg);
+              } else if (mode == 'share') {
+                final Uint8List pdf = await _api.getDocumentPdfBytes(
+                  orderId,
+                  waybill: isWaybill,
+                  format: paperFormat,
+                );
+                final String msg = await shareDeliveryPdfBytes(
+                  pdf,
+                  fileName,
+                  title: 'ServicePay Delivery $docLabel - $tracking',
+                  text: 'ServicePay Delivery $docLabel for tracking $tracking',
+                );
+                _snack(msg);
+              } else if (mode == 'print') {
+                final String html = await _api.getDocumentHtml(
+                  orderId,
+                  waybill: isWaybill,
+                  format: paperFormat,
+                );
+                final String msg = await printDeliveryHtml(html);
+                _snack(msg);
+              }
+            } catch (e) {
+              _snack(e.toString(), error: true);
+            } finally {
+              if (ctx.mounted) setDlg(() => busy = false);
+            }
+          }
+
+          return AlertDialog(
+            title: Row(
+              children: <Widget>[
+                const Icon(Icons.receipt_long, color: _brandGreen),
+                const SizedBox(width: 8),
+                Expanded(child: Text('ServicePay Delivery $docLabel — $tracking')),
+              ],
+            ),
+            content: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                        ChoiceChip(
+                          label: const Text('Receipt'),
+                          selected: !isWaybill,
+                          onSelected: busy ? null : (_) => setDlg(() => isWaybill = false),
+                        ),
+                        ChoiceChip(
+                          label: const Text('Waybill'),
+                          selected: isWaybill,
+                          onSelected: busy ? null : (_) => setDlg(() => isWaybill = true),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: const Text('A4 Paper'),
+                          selected: paperFormat == 'a4',
+                          onSelected: busy ? null : (_) => setDlg(() => paperFormat = 'a4'),
+                        ),
+                        ChoiceChip(
+                          label: const Text('80mm Thermal'),
+                          selected: paperFormat == '80mm',
+                          onSelected: busy ? null : (_) => setDlg(() => paperFormat = '80mm'),
+                        ),
+                        ChoiceChip(
+                          label: const Text('58mm Thermal'),
+                          selected: paperFormat == '58mm',
+                          onSelected: busy ? null : (_) => setDlg(() => paperFormat = '58mm'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: _brandSurface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: _brandGreen.withValues(alpha: 0.3)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'SERVICEPAY DELIVERY ${docLabel.toUpperCase()} (${paperFormat.toUpperCase()})',
+                            style: const TextStyle(fontWeight: FontWeight.w800, color: _brandDark),
+                          ),
+                          const SizedBox(height: 4),
+                          Text('Tracking #: $tracking  •  Type: $orderTypeLabel'),
+                          if (office != null && (office['name']?.toString().isNotEmpty == true))
+                            Text('Office: ${office['name']} (${office['officeCode'] ?? ''}) — ${office['address'] ?? ''} • Tel: ${office['contactPhone'] ?? ''}'),
+                          if (mgr != null && (mgr['fullName']?.toString().isNotEmpty == true))
+                            Text('Delivery Manager: ${mgr['fullName']}'),
+                          const Divider(height: 16),
+                          Text('Sender: ${order['senderName']} (${order['senderPhone']})'),
+                          Text('Pickup: ${order['pickupAddress']} (${order['pickupState'] ?? ''})'),
+                          const SizedBox(height: 4),
+                          Text('Receiver: ${order['receiverName']} (${order['receiverPhone']})'),
+                          Text('Delivery: ${order['deliveryAddress']} (${order['deliveryState'] ?? ''})'),
+                          const Divider(height: 16),
+                          Text(
+                            'Charges: ${_naira(order['deliveryFee'])}  •  Payment: ${order['paymentStatus']} (${order['paymentMethod'] ?? 'WALLET'})',
+                            style: const TextStyle(fontWeight: FontWeight.w700, color: _brandDark),
+                          ),
+                          Text('Status: ${order['status']}  •  Tracking QR included in PDF & Print'),
+                        ],
+                      ),
+                    ),
+                    if (busy) ...<Widget>[
+                      const SizedBox(height: 12),
+                      const LinearProgressIndicator(color: _brandGreen),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(ctx),
+                child: const Text('Close'),
+              ),
+              OutlinedButton.icon(
+                onPressed: busy ? null : () => runAction('print'),
+                icon: const Icon(Icons.print_outlined, size: 18),
+                label: const Text('Print'),
+              ),
+              OutlinedButton.icon(
+                onPressed: busy ? null : () => runAction('share'),
+                icon: const Icon(Icons.share_outlined, size: 18),
+                label: const Text('Share PDF'),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+                onPressed: busy ? null : () => runAction('download'),
+                icon: const Icon(Icons.download_outlined, size: 18),
+                label: const Text('Download PDF'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildOrdersTab() {
     return Column(
       children: <Widget>[
@@ -1087,30 +1275,14 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                                   label: const Text('Copy Tracking Link'),
                                 ),
                                 OutlinedButton.icon(
-                                  onPressed: () async {
-                                    try {
-                                      final String html = await _api.getDocumentHtml(o['_id'].toString(), waybill: false);
-                                      await Clipboard.setData(ClipboardData(text: html));
-                                      _snack('Printable Receipt HTML copied (ready to print/save).');
-                                    } catch (e) {
-                                      _snack(e.toString(), error: true);
-                                    }
-                                  },
+                                  onPressed: () => _openDocumentPreviewDialog(o, initialWaybill: false),
                                   icon: const Icon(Icons.receipt, size: 16),
-                                  label: const Text('Receipt'),
+                                  label: const Text('Receipt (PDF/Print/Share)'),
                                 ),
                                 OutlinedButton.icon(
-                                  onPressed: () async {
-                                    try {
-                                      final String html = await _api.getDocumentHtml(o['_id'].toString(), waybill: true);
-                                      await Clipboard.setData(ClipboardData(text: html));
-                                      _snack('Printable Waybill HTML copied (ready to print/save).');
-                                    } catch (e) {
-                                      _snack(e.toString(), error: true);
-                                    }
-                                  },
+                                  onPressed: () => _openDocumentPreviewDialog(o, initialWaybill: true),
                                   icon: const Icon(Icons.description_outlined, size: 16),
-                                  label: const Text('Waybill'),
+                                  label: const Text('Waybill (PDF/Print/Share)'),
                                 ),
                               ],
                             ),

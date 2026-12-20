@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -193,17 +194,54 @@ class AdminDeliveryCenterApi {
     return Map<String, dynamic>.from(_decode(res) as Map);
   }
 
-  Future<String> getDocumentHtml(String orderId, {required bool waybill}) async {
+  Future<String> getDocumentHtml(
+    String orderId, {
+    required bool waybill,
+    String format = 'a4',
+  }) async {
     final http.Response res = await _client
         .get(
-          _uri('/orders/$orderId/${waybill ? 'waybill' : 'receipt'}'),
+          _uri('/orders/$orderId/${waybill ? 'waybill' : 'receipt'}', <String, String>{'format': format}),
           headers: await _headers(),
         )
         .timeout(requestTimeout);
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw DeliveryCenterApiException('Unable to load ${waybill ? 'waybill' : 'receipt'}.', statusCode: res.statusCode);
+      throw DeliveryCenterApiException(
+        'Unable to load ${waybill ? 'waybill' : 'receipt'} (${res.statusCode}).',
+        statusCode: res.statusCode,
+      );
     }
     return res.body;
+  }
+
+  Future<Uint8List> getDocumentPdfBytes(
+    String orderId, {
+    required bool waybill,
+    String format = 'a4',
+  }) async {
+    final Map<String, String> headers = await _headers();
+    headers['Accept'] = 'application/pdf';
+    final http.Response res = await _client
+        .get(
+          _uri('/orders/$orderId/${waybill ? 'waybill.pdf' : 'receipt.pdf'}', <String, String>{'format': format}),
+          headers: headers,
+        )
+        .timeout(requestTimeout);
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      String msg = 'Unable to generate ${waybill ? 'waybill' : 'receipt'} PDF (${res.statusCode}).';
+      try {
+        final dynamic decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['message'] != null) {
+          msg = decoded['message'].toString();
+        }
+      } catch (_) {}
+      throw DeliveryCenterApiException(msg, statusCode: res.statusCode);
+    }
+    final Uint8List bytes = res.bodyBytes;
+    if (bytes.length < 5 || bytes[0] != 0x25 || bytes[1] != 0x50 || bytes[2] != 0x44 || bytes[3] != 0x46) {
+      throw const DeliveryCenterApiException('Server returned an invalid PDF file.');
+    }
+    return bytes;
   }
 
   Future<List<Map<String, dynamic>>> getRiders() async {

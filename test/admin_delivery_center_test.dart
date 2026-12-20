@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:servicepay_app/admin/admin_delivery_center_api.dart';
@@ -63,7 +65,46 @@ class _FakeDeliveryCenterApi extends AdminDeliveryCenterApi {
     String period = 'monthly',
     String? officeId,
   }) async =>
-      <String, dynamic>{'items': <dynamic>[], 'total': 0};
+      <String, dynamic>{
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{
+            '_id': 'ord1',
+            'trackingNumber': 'SPD-20261220-TEST1',
+            'orderSource': 'OFFLINE_WALK_IN',
+            'deliveryScope': 'INTRASTATE',
+            'status': 'IN_TRANSIT',
+            'paymentStatus': 'PAID',
+            'paymentMethod': 'POS',
+            'senderName': 'Bala Ibrahim',
+            'senderPhone': '08030001111',
+            'pickupAddress': '12 Ahmadu Bello Way',
+            'pickupState': 'KANO',
+            'receiverName': 'Hauwa Garba',
+            'receiverPhone': '08090002222',
+            'deliveryAddress': '45 Zoo Road',
+            'deliveryState': 'KANO',
+            'packageName': 'Box',
+            'deliveryFee': 3500,
+          },
+        ],
+        'total': 1,
+      };
+
+  @override
+  Future<Uint8List> getDocumentPdfBytes(
+    String orderId, {
+    required bool waybill,
+    String format = 'a4',
+  }) async =>
+      Uint8List.fromList('%PDF-1.7\n%%EOF'.codeUnits);
+
+  @override
+  Future<String> getDocumentHtml(
+    String orderId, {
+    required bool waybill,
+    String format = 'a4',
+  }) async =>
+      '<html><body>SERVICEPAY RECEIPT ($format)</body></html>';
 
   @override
   Future<List<Map<String, dynamic>>> getRiders() async => <Map<String, dynamic>>[];
@@ -122,5 +163,29 @@ void main() {
     expect(find.text('Create Offline Delivery'), findsOneWidget);
     expect(find.text('Offices'), findsOneWidget);
     expect(find.text('Managers'), findsOneWidget);
+
+    // Switch to Orders & Offline tab and open Receipt (PDF/Print/Share) dialog
+    await tester.tap(find.text('Orders & Offline'));
+    await tester.pumpAndSettle();
+    expect(find.text('Receipt (PDF/Print/Share)'), findsOneWidget);
+    await tester.tap(find.text('Receipt (PDF/Print/Share)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('A4 Paper'), findsOneWidget);
+    expect(find.text('80mm Thermal'), findsOneWidget);
+    expect(find.text('58mm Thermal'), findsOneWidget);
+    expect(find.text('Download PDF'), findsOneWidget);
+    expect(find.text('Share PDF'), findsOneWidget);
+    expect(find.text('Print'), findsOneWidget);
+
+    // Trigger Download, Share, and Print cleanly
+    await tester.tap(find.text('80mm Thermal'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Download PDF'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Share PDF'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Print'));
+    await tester.pumpAndSettle();
   });
 }

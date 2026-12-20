@@ -40,6 +40,8 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
   List<Map<String, dynamic>> _plans = <Map<String, dynamic>>[];
   Map<String, dynamic> _planSummary = <String, dynamic>{};
   String _selectedNetwork = 'ALL';
+  final Set<String> _selectedPlanCodes = <String>{};
+  String _bulkProviderOption = 'CHEAPEST';
 
   List<Map<String, dynamic>> _transactions = <Map<String, dynamic>>[];
   String _selectedTxProvider = 'ALL';
@@ -772,11 +774,85 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
     );
   }
 
+  String _normalizeRoutingOption(dynamic raw) {
+    final s = (raw?.toString() ?? 'DEFAULT').trim().toUpperCase();
+    if (s == 'AUTO' || s == 'DEFAULT' || s.isEmpty) return 'DEFAULT';
+    if (s == 'AUTO_CHEAPEST' || s == 'CHEAPEST') return 'CHEAPEST';
+    if (s == 'TELECOM_ABODE' || s == 'VTUGATE') return s;
+    return 'DEFAULT';
+  }
+
+  String _routingOptionLabel(String opt) {
+    switch (opt) {
+      case 'TELECOM_ABODE':
+        return 'Telecom Abode';
+      case 'VTUGATE':
+        return 'VTUGATE';
+      case 'CHEAPEST':
+        return 'Auto Cheapest Provider';
+      default:
+        return 'Default Provider';
+    }
+  }
+
+  Future<void> _applyBulkRouting() async {
+    if (_selectedPlanCodes.isEmpty) return;
+    final codes = _selectedPlanCodes.toList();
+    await _patchConfig(
+      <String, dynamic>{
+        'bulkPlanOverrides': <String, dynamic>{
+          'planCodes': codes,
+          'provider': _bulkProviderOption,
+        },
+      },
+      'Updated ${codes.length} plan(s) to ${_routingOptionLabel(_bulkProviderOption)}.',
+    );
+    if (mounted) setState(() => _selectedPlanCodes.clear());
+  }
+
+  Future<void> _resetPlanRoutingToDefault() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset Plan Routing to Default?'),
+        content: Text(
+          _selectedPlanCodes.isNotEmpty
+              ? 'Reset ${_selectedPlanCodes.length} selected plan(s) back to Default Provider?'
+              : 'Reset ALL per-plan provider overrides back to Default Provider (Global Primary)?',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: _forest, foregroundColor: Colors.white),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Reset to Default'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final dynamic payload = _selectedPlanCodes.isNotEmpty ? _selectedPlanCodes.toList() : true;
+    await _patchConfig(
+      <String, dynamic>{'resetPlanOverrides': payload},
+      _selectedPlanCodes.isNotEmpty
+          ? 'Reset ${_selectedPlanCodes.length} selected plan(s) to Default Provider.'
+          : 'Reset all plans to Default Provider.',
+    );
+    if (mounted) setState(() => _selectedPlanCodes.clear());
+  }
+
   Widget _buildPlansTab() {
+    final visibleCodes = _plans
+        .map((p) => p['planCode']?.toString() ?? '')
+        .where((c) => c.isNotEmpty)
+        .toList();
+    final allSelected = visibleCodes.isNotEmpty &&
+        visibleCodes.every((c) => _selectedPlanCodes.contains(c));
+
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
           child: Row(
             children: [
               Expanded(
@@ -789,7 +865,10 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
                           label: Text(net),
                           selected: _selectedNetwork == net,
                           onSelected: (_) {
-                            setState(() => _selectedNetwork = net);
+                            setState(() {
+                              _selectedNetwork = net;
+                              _selectedPlanCodes.clear();
+                            });
                             _loadAll();
                           },
                         ),
@@ -800,6 +879,78 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
               Text(
                 'Matched: ${_planSummary['matchedCount'] ?? 0}/${_planSummary['abodePlansCount'] ?? _plans.length}',
                 style: const TextStyle(fontWeight: FontWeight.w700, color: _forest, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        // Bulk selection & Reset to Default toolbar
+        Container(
+          margin: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE2E8F0)),
+          ),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Checkbox(
+                    key: const Key('select_all_plans_checkbox'),
+                    value: allSelected,
+                    onChanged: visibleCodes.isEmpty
+                        ? null
+                        : (checked) {
+                            setState(() {
+                              if (checked == true) {
+                                _selectedPlanCodes.addAll(visibleCodes);
+                              } else {
+                                _selectedPlanCodes.removeAll(visibleCodes);
+                              }
+                            });
+                          },
+                  ),
+                  Text(
+                    _selectedPlanCodes.isEmpty
+                        ? 'Select all (${visibleCodes.length})'
+                        : '${_selectedPlanCodes.length} selected',
+                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: _ink),
+                  ),
+                ],
+              ),
+              DropdownButton<String>(
+                key: const Key('bulk_provider_dropdown'),
+                value: _bulkProviderOption,
+                underline: const SizedBox.shrink(),
+                items: const <DropdownMenuItem<String>>[
+                  DropdownMenuItem(value: 'DEFAULT', child: Text('Default Provider')),
+                  DropdownMenuItem(value: 'TELECOM_ABODE', child: Text('Telecom Abode')),
+                  DropdownMenuItem(value: 'VTUGATE', child: Text('VTUGATE')),
+                  DropdownMenuItem(value: 'CHEAPEST', child: Text('Auto Cheapest Provider')),
+                ],
+                onChanged: _busy
+                    ? null
+                    : (v) {
+                        if (v != null) setState(() => _bulkProviderOption = v);
+                      },
+              ),
+              ElevatedButton.icon(
+                key: const Key('bulk_apply_routing_btn'),
+                style: ElevatedButton.styleFrom(backgroundColor: _forest, foregroundColor: Colors.white),
+                onPressed: (_busy || _selectedPlanCodes.isEmpty) ? null : _applyBulkRouting,
+                icon: const Icon(Icons.playlist_add_check_rounded, size: 16),
+                label: const Text('Apply Bulk'),
+              ),
+              OutlinedButton.icon(
+                key: const Key('reset_all_routing_btn'),
+                onPressed: _busy ? null : _resetPlanRoutingToDefault,
+                icon: const Icon(Icons.restore_rounded, size: 16),
+                label: Text(_selectedPlanCodes.isEmpty ? 'Reset All to Default' : 'Reset Selected'),
               ),
             ],
           ),
@@ -816,8 +967,24 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
                     final vPlan = plan['vtugatePlan'] is Map
                         ? Map<String, dynamic>.from(plan['vtugatePlan'] as Map)
                         : null;
-                    final override = plan['providerOverride']?.toString() ?? 'AUTO';
+                    final override = _normalizeRoutingOption(plan['providerOverride']);
                     final planCode = plan['planCode']?.toString() ?? '';
+                    final isSelected = _selectedPlanCodes.contains(planCode);
+                    final effectiveProvider = plan['effectiveProvider']?.toString() ?? 'TELECOM_ABODE';
+                    final dynamic priceDiffRaw = plan['priceDifference'];
+                    final num? priceDiff = priceDiffRaw is num
+                        ? priceDiffRaw
+                        : num.tryParse(priceDiffRaw?.toString() ?? '');
+                    String priceDiffText = '—';
+                    if (priceDiff != null) {
+                      if (priceDiff < 0) {
+                        priceDiffText = 'VTUGATE cheaper by ${_fmtNgn(priceDiff.abs())}';
+                      } else if (priceDiff > 0) {
+                        priceDiffText = 'Abode cheaper by ${_fmtNgn(priceDiff)}';
+                      } else {
+                        priceDiffText = 'Equal cost';
+                      }
+                    }
 
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
@@ -829,25 +996,54 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
                           children: [
                             Row(
                               children: [
+                                Checkbox(
+                                  value: isSelected,
+                                  onChanged: (checked) {
+                                    setState(() {
+                                      if (checked == true) {
+                                        _selectedPlanCodes.add(planCode);
+                                      } else {
+                                        _selectedPlanCodes.remove(planCode);
+                                      }
+                                    });
+                                  },
+                                ),
                                 Expanded(
-                                  child: Text(
-                                    '${plan['network']} • ${plan['name']}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 14,
-                                      color: _ink,
-                                    ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${plan['network']} • ${plan['name']}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 14,
+                                          color: _ink,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: [
+                                          _pill(
+                                            'Active: ${effectiveProvider == 'VTUGATE' ? 'VTUGATE' : 'Telecom Abode'}',
+                                            effectiveProvider == 'VTUGATE' ? const Color(0xFF2563EB) : _forest,
+                                          ),
+                                          _pill(_routingOptionLabel(override), const Color(0xFF475569)),
+                                        ],
+                                      ),
+                                    ],
                                   ),
                                 ),
                                 DropdownButton<String>(
-                                  value: ['AUTO', 'TELECOM_ABODE', 'VTUGATE'].contains(override)
-                                      ? override
-                                      : 'AUTO',
+                                  key: Key('plan_route_dropdown_$planCode'),
+                                  value: override,
                                   underline: const SizedBox.shrink(),
                                   items: const <DropdownMenuItem<String>>[
-                                    DropdownMenuItem(value: 'AUTO', child: Text('Route: Auto')),
-                                    DropdownMenuItem(value: 'TELECOM_ABODE', child: Text('Force Abode')),
-                                    DropdownMenuItem(value: 'VTUGATE', child: Text('Force VTUGATE')),
+                                    DropdownMenuItem(value: 'DEFAULT', child: Text('Default Provider')),
+                                    DropdownMenuItem(value: 'TELECOM_ABODE', child: Text('Telecom Abode')),
+                                    DropdownMenuItem(value: 'VTUGATE', child: Text('VTUGATE')),
+                                    DropdownMenuItem(value: 'CHEAPEST', child: Text('Auto Cheapest Provider')),
                                   ],
                                   onChanged: _busy
                                       ? null
@@ -860,7 +1056,7 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
                                                 'provider': val,
                                               },
                                             },
-                                            'Updated plan route override to $val.',
+                                            'Updated ${plan['name']} routing to ${_routingOptionLabel(val)}.',
                                           );
                                         },
                                 ),
@@ -872,11 +1068,10 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
                               runSpacing: 6,
                               children: [
                                 _metricTile('Customer Price', _fmtNgn(plan['customerSellingPrice'])),
-                                _metricTile('Merchant Price', _fmtNgn(plan['merchantSellingPrice'])),
                                 _metricTile('Abode Cost', _fmtNgn(plan['abodeCostPrice'])),
-                                _metricTile('Abode Profit', _fmtNgn(plan['abodeProfit'])),
                                 _metricTile('VTUGATE Cost', matched ? _fmtNgn(vPlan?['costPrice']) : 'Unmatched'),
-                                _metricTile('VTUGATE Profit', matched ? _fmtNgn(plan['vtugateProfit']) : '—'),
+                                _metricTile('Price Difference', priceDiffText),
+                                _metricTile('Expected Profit', _fmtNgn(plan['expectedProfit'] ?? plan['abodeProfit'])),
                               ],
                             ),
                           ],

@@ -119,7 +119,10 @@ void main() {
                   'vtugateMatched': true,
                   'vtugatePlan': <String, dynamic>{'costPrice': 487},
                   'vtugateProfit': 63,
-                  'providerOverride': 'AUTO',
+                  'priceDifference': -18,
+                  'expectedProfit': 63,
+                  'effectiveProvider': 'VTUGATE',
+                  'providerOverride': 'CHEAPEST',
                 },
               ],
             },
@@ -183,5 +186,15 @@ void main() {
     await tester.tap(find.byKey(const Key('test_connection_btn_VTUGATE')));
     await tester.pumpAndSettle();
     expect(testConnCalled, isTrue);
+
+    // Switch to Plans & Pricing tab and verify 4-option per-plan routing, bulk controls & Reset
+    await tester.tap(find.text('Plans & Pricing'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('select_all_plans_checkbox')), findsOneWidget);
+    expect(find.byKey(const Key('bulk_provider_dropdown')), findsOneWidget);
+    expect(find.byKey(const Key('bulk_apply_routing_btn')), findsOneWidget);
+    expect(find.byKey(const Key('reset_all_routing_btn')), findsOneWidget);
+    expect(find.text('VTUGATE cheaper by ₦18'), findsOneWidget);
+    expect(find.text('Active: VTUGATE'), findsOneWidget);
   });
 }

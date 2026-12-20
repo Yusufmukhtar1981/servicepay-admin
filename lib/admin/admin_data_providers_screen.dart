@@ -362,6 +362,7 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
 
   Widget _buildProvidersTab() {
     final autoFailover = _config['autoFailoverEnabled'] == true;
+    final vtugateLiveApproved = _config['vtugateLiveApproved'] == true;
     final vtugateMode = (_config['vtugateMode']?.toString() ?? 'SANDBOX').toUpperCase();
     final primaryProvider = (_config['primaryProvider']?.toString() ?? 'TELECOM_ABODE').toUpperCase();
 
@@ -468,6 +469,24 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
                         : (v) => _patchConfig(
                               <String, dynamic>{'autoFailoverEnabled': v},
                               'Automatic failover ${v ? "enabled" : "disabled"}.',
+                            ),
+                  ),
+                  SwitchListTile(
+                    key: const Key('data_providers_live_approved_switch'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'VTUGATE Live Customer Routing Approval',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: const Text(
+                      'Head Office live authorization gate. Must be ON together with VTUGATE Enabled and LIVE mode to route customer Data traffic to VTUGATE.',
+                    ),
+                    value: vtugateLiveApproved,
+                    onChanged: _busy
+                        ? null
+                        : (v) => _patchConfig(
+                              <String, dynamic>{'vtugateLiveApproved': v},
+                              'VTUGATE live customer routing approval ${v ? "enabled" : "disabled"}.',
                             ),
                   ),
                   const Divider(),

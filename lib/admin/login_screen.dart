@@ -318,6 +318,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
         'SERVICEPAY_SUPER_ADMIN',
         'HEAD_OFFICE_ADMIN',
         'STAFF',
+        'DELIVERY_MANAGER',
         'ZONAL_MANAGER',
         'STATE_MANAGER',
       };

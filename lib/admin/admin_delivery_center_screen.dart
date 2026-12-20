@@ -1,0 +1,1395 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'admin_delivery_center_api.dart';
+
+class AdminDeliveryCenterScreen extends StatefulWidget {
+  const AdminDeliveryCenterScreen({
+    super.key,
+    this.api,
+    this.isHeadOffice = false,
+  });
+
+  final AdminDeliveryCenterApi? api;
+  final bool isHeadOffice;
+
+  @override
+  State<AdminDeliveryCenterScreen> createState() =>
+      _AdminDeliveryCenterScreenState();
+}
+
+class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
+    with SingleTickerProviderStateMixin {
+  static const Color _brandGreen = Color(0xFF0B6E4F);
+  static const Color _brandDark = Color(0xFF074D37);
+  static const Color _brandSurface = Color(0xFFF3FAF6);
+
+  late final AdminDeliveryCenterApi _api;
+  late final TabController _tabController;
+
+  String _period = 'monthly';
+  String _orderStatus = 'ALL';
+  String _orderSource = 'ALL';
+  String _orderSearch = '';
+  bool _loading = true;
+  String _error = '';
+
+  Map<String, dynamic> _dashboard = <String, dynamic>{};
+  List<Map<String, dynamic>> _orders = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _riders = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _branches = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _expenses = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _reconciliations = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _complaints = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _managers = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _auditLogs = <Map<String, dynamic>>[];
+  Map<String, dynamic> _analytics = <String, dynamic>{};
+  Map<String, dynamic> _pricing = <String, dynamic>{};
+
+  int get _tabCount => widget.isHeadOffice ? 7 : 6;
+
+  @override
+  void initState() {
+    super.initState();
+    _api = widget.api ?? AdminDeliveryCenterApi();
+    _tabController = TabController(length: _tabCount, vsync: this);
+    _loadAll();
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  String _naira(dynamic value) {
+    final double n = (value is num) ? value.toDouble() : double.tryParse('$value') ?? 0;
+    return '₦${n.toStringAsFixed(2)}';
+  }
+
+  void _snack(String msg, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(msg),
+          backgroundColor: error ? Colors.red.shade700 : _brandGreen,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Future<void> _loadAll() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = '';
+      });
+    }
+    try {
+      final List<dynamic> results = await Future.wait<dynamic>(<Future<dynamic>>[
+        _api.getDashboard(period: _period),
+        _api.getOrders(
+          status: _orderStatus,
+          source: _orderSource,
+          search: _orderSearch,
+          period: _period,
+        ),
+        _api.getRiders(),
+        _api.getBranches(),
+        _api.getExpenses(period: _period),
+        _api.getReconciliations(),
+        _api.getAnalytics(period: _period),
+        _api.getComplaints(),
+        _api.getPricingOverview(),
+        _api.getAuditLogs(),
+        if (widget.isHeadOffice) _api.getDeliveryManagers(),
+      ]);
+      if (!mounted) return;
+      final Map<String, dynamic> ordersPayload =
+          Map<String, dynamic>.from(results[1] as Map);
+      setState(() {
+        _dashboard = Map<String, dynamic>.from(results[0] as Map);
+        _orders = (ordersPayload['items'] as List? ?? const <dynamic>[])
+            .whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList();
+        _riders = List<Map<String, dynamic>>.from(results[2] as List);
+        _branches = List<Map<String, dynamic>>.from(results[3] as List);
+        _expenses = List<Map<String, dynamic>>.from(results[4] as List);
+        _reconciliations = List<Map<String, dynamic>>.from(results[5] as List);
+        _analytics = Map<String, dynamic>.from(results[6] as Map);
+        _complaints = List<Map<String, dynamic>>.from(results[7] as List);
+        _pricing = Map<String, dynamic>.from(results[8] as Map);
+        _auditLogs = List<Map<String, dynamic>>.from(results[9] as List);
+        if (widget.isHeadOffice && results.length > 10) {
+          _managers = List<Map<String, dynamic>>.from(results[10] as List);
+        }
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _openCreateOfflineOrderDialog() async {
+    final TextEditingController senderName = TextEditingController();
+    final TextEditingController senderPhone = TextEditingController();
+    final TextEditingController receiverName = TextEditingController();
+    final TextEditingController receiverPhone = TextEditingController();
+    final TextEditingController pickupAddr = TextEditingController();
+    final TextEditingController deliveryAddr = TextEditingController();
+    final TextEditingController pickupState = TextEditingController();
+    final TextEditingController deliveryState = TextEditingController();
+    final TextEditingController pickupLga = TextEditingController();
+    final TextEditingController parcelDesc = TextEditingController();
+    final TextEditingController qty = TextEditingController(text: '1');
+    final TextEditingController weight = TextEditingController(text: '1');
+    final TextEditingController fee = TextEditingController(text: '2000');
+    final TextEditingController instructions = TextEditingController();
+    String source = 'OFFLINE_WALK_IN';
+    String scope = 'INTRASTATE';
+    String speed = 'STANDARD';
+    String paymentMethod = 'CASH';
+    String? selectedBranchId =
+        _branches.isNotEmpty ? _branches.first['_id']?.toString() : null;
+    String? selectedRiderId;
+
+    final bool? created = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext ctx) {
+        return StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setDlg) {
+            return AlertDialog(
+              title: const Text('Create Offline Delivery Order'),
+              content: SizedBox(
+                width: 560,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: _brandSurface,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: _brandGreen.withValues(alpha: 0.3)),
+                        ),
+                        child: const Text(
+                          'Offline orders work without requiring a ServicePay customer account. Cash, POS, and Bank Transfer payments start UNPAID until manually verified. Wallet debits always require customer authorization.',
+                          style: TextStyle(fontSize: 12, color: _brandDark),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: source,
+                              decoration: const InputDecoration(labelText: 'Order Source'),
+                              items: const <DropdownMenuItem<String>>[
+                                DropdownMenuItem(value: 'OFFLINE_WALK_IN', child: Text('Walk-in')),
+                                DropdownMenuItem(value: 'OFFLINE_OFFICE', child: Text('Office Desk')),
+                                DropdownMenuItem(value: 'OFFLINE_PHONE', child: Text('Telephone')),
+                              ],
+                              onChanged: (v) => setDlg(() => source = v ?? source),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: scope,
+                              decoration: const InputDecoration(labelText: 'Delivery Scope'),
+                              items: const <DropdownMenuItem<String>>[
+                                DropdownMenuItem(value: 'INTRASTATE', child: Text('Intrastate')),
+                                DropdownMenuItem(value: 'INTERSTATE', child: Text('Interstate')),
+                              ],
+                              onChanged: (v) => setDlg(() => scope = v ?? scope),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: <Widget>[
+                          Expanded(child: TextField(controller: senderName, decoration: const InputDecoration(labelText: 'Sender Name *'))),
+                          const SizedBox(width: 10),
+                          Expanded(child: TextField(controller: senderPhone, decoration: const InputDecoration(labelText: 'Sender Phone *'))),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: <Widget>[
+                          Expanded(child: TextField(controller: receiverName, decoration: const InputDecoration(labelText: 'Receiver Name *'))),
+                          const SizedBox(width: 10),
+                          Expanded(child: TextField(controller: receiverPhone, decoration: const InputDecoration(labelText: 'Receiver Phone *'))),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(controller: pickupAddr, decoration: const InputDecoration(labelText: 'Pickup Address *')),
+                      const SizedBox(height: 8),
+                      TextField(controller: deliveryAddr, decoration: const InputDecoration(labelText: 'Destination Address *')),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: <Widget>[
+                          Expanded(child: TextField(controller: pickupState, decoration: const InputDecoration(labelText: 'Pickup State *'))),
+                          const SizedBox(width: 10),
+                          Expanded(child: TextField(controller: deliveryState, decoration: const InputDecoration(labelText: 'Destination State'))),
+                          const SizedBox(width: 10),
+                          Expanded(child: TextField(controller: pickupLga, decoration: const InputDecoration(labelText: 'LGA'))),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (_branches.isNotEmpty)
+                        DropdownButtonFormField<String?>(
+                          initialValue: selectedBranchId,
+                          decoration: const InputDecoration(labelText: 'Branch'),
+                          items: _branches
+                              .map((b) => DropdownMenuItem<String?>(
+                                    value: b['_id']?.toString(),
+                                    child: Text('${b['name']} (${b['state']})'),
+                                  ))
+                              .toList(),
+                          onChanged: (v) => setDlg(() => selectedBranchId = v),
+                        ),
+                      const SizedBox(height: 8),
+                      TextField(controller: parcelDesc, decoration: const InputDecoration(labelText: 'Parcel Description *')),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: <Widget>[
+                          Expanded(child: TextField(controller: qty, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Qty'))),
+                          const SizedBox(width: 10),
+                          Expanded(child: TextField(controller: weight, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Weight (kg)'))),
+                          const SizedBox(width: 10),
+                          Expanded(child: TextField(controller: fee, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Delivery Fee (₦) *'))),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: paymentMethod,
+                              decoration: const InputDecoration(labelText: 'Payment Method'),
+                              items: const <DropdownMenuItem<String>>[
+                                DropdownMenuItem(value: 'CASH', child: Text('Cash')),
+                                DropdownMenuItem(value: 'POS', child: Text('POS')),
+                                DropdownMenuItem(value: 'BANK_TRANSFER', child: Text('Bank Transfer')),
+                              ],
+                              onChanged: (v) => setDlg(() => paymentMethod = v ?? paymentMethod),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              initialValue: speed,
+                              decoration: const InputDecoration(labelText: 'Service Tier'),
+                              items: const <DropdownMenuItem<String>>[
+                                DropdownMenuItem(value: 'STANDARD', child: Text('Standard')),
+                                DropdownMenuItem(value: 'EXPRESS', child: Text('Express')),
+                              ],
+                              onChanged: (v) => setDlg(() => speed = v ?? speed),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String?>(
+                        initialValue: selectedRiderId,
+                        decoration: const InputDecoration(labelText: 'Assign Rider (Optional)'),
+                        items: <DropdownMenuItem<String?>>[
+                          const DropdownMenuItem<String?>(value: null, child: Text('Leave Unassigned (Pending)')),
+                          ..._riders.map((r) => DropdownMenuItem<String?>(
+                                value: r['_id']?.toString(),
+                                child: Text('${r['fullName']} (${r['phone']})'),
+                              )),
+                        ],
+                        onChanged: (v) => setDlg(() => selectedRiderId = v),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(controller: instructions, decoration: const InputDecoration(labelText: 'Special Instructions')),
+                    ],
+                  ),
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+                  onPressed: () async {
+                    try {
+                      final Map<String, dynamic> res = await _api.createOfflineOrder(<String, dynamic>{
+                        'orderSource': source,
+                        'deliveryScope': scope,
+                        'serviceSpeed': speed,
+                        'senderName': senderName.text.trim(),
+                        'senderPhone': senderPhone.text.trim(),
+                        'receiverName': receiverName.text.trim(),
+                        'receiverPhone': receiverPhone.text.trim(),
+                        'pickupAddress': pickupAddr.text.trim(),
+                        'deliveryAddress': deliveryAddr.text.trim(),
+                        'pickupState': pickupState.text.trim(),
+                        'deliveryState': deliveryState.text.trim().isEmpty
+                            ? pickupState.text.trim()
+                            : deliveryState.text.trim(),
+                        'pickupLga': pickupLga.text.trim(),
+                        'branchId': selectedBranchId,
+                        'packageName': parcelDesc.text.trim(),
+                        'packageDescription': parcelDesc.text.trim(),
+                        'packageQuantity': int.tryParse(qty.text.trim()) ?? 1,
+                        'packageWeight': double.tryParse(weight.text.trim()) ?? 0,
+                        'deliveryFee': double.tryParse(fee.text.trim()) ?? 0,
+                        'paymentMethod': paymentMethod,
+                        'assignedRiderId': selectedRiderId,
+                        'specialInstructions': instructions.text.trim(),
+                      });
+                      final Map<String, dynamic> order = Map<String, dynamic>.from(res['order'] as Map);
+                      if (ctx.mounted) Navigator.pop(ctx, true);
+                      _snack('Created order ${order['trackingNumber']} (UNPAID — verify payment once collected).');
+                    } catch (e) {
+                      _snack(e.toString(), error: true);
+                    }
+                  },
+                  child: const Text('Create Offline Order'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (created == true) await _loadAll();
+  }
+
+  Future<void> _confirmPaymentDialog(Map<String, dynamic> order) async {
+    String method = (order['paymentMethod']?.toString() ?? 'CASH').toUpperCase();
+    if (!<String>['CASH', 'POS', 'BANK_TRANSFER'].contains(method)) method = 'CASH';
+    final TextEditingController refCtrl = TextEditingController(text: order['paymentReference']?.toString() ?? '');
+    final double fee = (order['deliveryFee'] is num)
+        ? (order['deliveryFee'] as num).toDouble()
+        : double.tryParse('${order['deliveryFee']}') ?? 0;
+
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setDlg) => AlertDialog(
+          title: Text('Confirm Payment — ${order['trackingNumber']}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text('Exact Delivery Fee: ${_naira(fee)}', style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: method,
+                decoration: const InputDecoration(labelText: 'Verified Payment Method'),
+                items: const <DropdownMenuItem<String>>[
+                  DropdownMenuItem(value: 'CASH', child: Text('Cash')),
+                  DropdownMenuItem(value: 'POS', child: Text('POS')),
+                  DropdownMenuItem(value: 'BANK_TRANSFER', child: Text('Bank Transfer')),
+                ],
+                onChanged: (v) => setDlg(() => method = v ?? method),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: refCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Payment Reference / Receipt # (required for POS/Transfer)',
+                ),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+              onPressed: () async {
+                try {
+                  await _api.confirmPayment(
+                    order['_id'].toString(),
+                    paymentMethod: method,
+                    paymentReference: refCtrl.text.trim(),
+                    amountReceived: fee,
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                  _snack('Payment verified for ${order['trackingNumber']}.');
+                } catch (e) {
+                  _snack(e.toString(), error: true);
+                }
+              },
+              child: const Text('Verify Payment'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _loadAll();
+  }
+
+  Future<void> _updateStatusDialog(Map<String, dynamic> order) async {
+    const List<String> statuses = <String>[
+      'ASSIGNED', 'ACCEPTED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED', 'FAILED', 'RETURNED', 'CANCELLED',
+    ];
+    String nextStatus = 'PICKED_UP';
+    String podMethod = 'SIGNATURE';
+    final TextEditingController noteCtrl = TextEditingController();
+    final TextEditingController podValueCtrl = TextEditingController();
+
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setDlg) => AlertDialog(
+          title: Text('Update Status — ${order['trackingNumber']}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text('Current Status: ${order['status']}'),
+              const SizedBox(height: 10),
+              DropdownButtonFormField<String>(
+                initialValue: nextStatus,
+                decoration: const InputDecoration(labelText: 'Next Status'),
+                items: statuses.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
+                onChanged: (v) => setDlg(() => nextStatus = v ?? nextStatus),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: noteCtrl,
+                decoration: const InputDecoration(labelText: 'Reason / Operational Note (required for Cancel/Fail/Return)'),
+              ),
+              if (nextStatus == 'DELIVERED') ...<Widget>[
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: podMethod,
+                  decoration: const InputDecoration(labelText: 'Proof of Delivery Method'),
+                  items: const <DropdownMenuItem<String>>[
+                    DropdownMenuItem(value: 'OTP', child: Text('OTP Code')),
+                    DropdownMenuItem(value: 'SIGNATURE', child: Text('Receiver Signature Name')),
+                    DropdownMenuItem(value: 'PHOTO', child: Text('Photo URL')),
+                  ],
+                  onChanged: (v) => setDlg(() => podMethod = v ?? podMethod),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: podValueCtrl,
+                  decoration: InputDecoration(
+                    labelText: podMethod == 'OTP'
+                        ? 'Delivery OTP'
+                        : podMethod == 'PHOTO'
+                            ? 'POD Photo URL'
+                            : 'Receiver Full Name',
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+              onPressed: () async {
+                try {
+                  await _api.updateOrderStatus(
+                    order['_id'].toString(),
+                    status: nextStatus,
+                    note: noteCtrl.text.trim(),
+                    proofOfDelivery: nextStatus == 'DELIVERED'
+                        ? <String, dynamic>{
+                            'method': podMethod,
+                            if (podMethod == 'OTP') 'otpCode': podValueCtrl.text.trim(),
+                            if (podMethod == 'SIGNATURE') 'signatureName': podValueCtrl.text.trim(),
+                            if (podMethod == 'PHOTO') 'photoUrl': podValueCtrl.text.trim(),
+                          }
+                        : null,
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                  _snack('Order ${order['trackingNumber']} updated to $nextStatus.');
+                } catch (e) {
+                  _snack(e.toString(), error: true);
+                }
+              },
+              child: const Text('Update Status'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _loadAll();
+  }
+
+  Future<void> _openCreateManagerDialog() async {
+    final TextEditingController name = TextEditingController();
+    final TextEditingController email = TextEditingController();
+    final TextEditingController phone = TextEditingController();
+    final TextEditingController password = TextEditingController();
+    final TextEditingController states = TextEditingController();
+    final TextEditingController lgas = TextEditingController();
+    bool allowInterstate = true;
+    bool canManagePricing = false;
+
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setDlg) => AlertDialog(
+          title: const Text('Create Delivery Manager Account'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  TextField(controller: name, decoration: const InputDecoration(labelText: 'Full Name *')),
+                  TextField(controller: email, decoration: const InputDecoration(labelText: 'Email Address *')),
+                  TextField(controller: phone, decoration: const InputDecoration(labelText: 'Phone Number *')),
+                  TextField(controller: password, obscureText: true, decoration: const InputDecoration(labelText: 'Temporary Password (8+ chars) *')),
+                  TextField(controller: states, decoration: const InputDecoration(labelText: 'Assigned States (comma-separated, e.g. KANO, KADUNA) *')),
+                  TextField(controller: lgas, decoration: const InputDecoration(labelText: 'Assigned LGAs (optional, comma-separated)')),
+                  SwitchListTile(
+                    title: const Text('Allow Interstate Operations'),
+                    value: allowInterstate,
+                    onChanged: (v) => setDlg(() => allowInterstate = v),
+                  ),
+                  SwitchListTile(
+                    title: const Text('Grant Delivery Pricing Configuration'),
+                    value: canManagePricing,
+                    onChanged: (v) => setDlg(() => canManagePricing = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+              onPressed: () async {
+                try {
+                  await _api.createDeliveryManager(<String, dynamic>{
+                    'fullName': name.text.trim(),
+                    'email': email.text.trim(),
+                    'phone': phone.text.trim(),
+                    'password': password.text,
+                    'states': states.text.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList(),
+                    'lgas': lgas.text.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList(),
+                    'allowInterstate': allowInterstate,
+                    'canManagePricing': canManagePricing,
+                  });
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                  _snack('Delivery Manager created successfully.');
+                } catch (e) {
+                  _snack(e.toString(), error: true);
+                }
+              },
+              child: const Text('Create Manager'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _loadAll();
+  }
+
+  Widget _kpiCard(String label, String value, IconData icon, {Color? accent}) {
+    final Color c = accent ?? _brandGreen;
+    return Container(
+      width: 210,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.withValues(alpha: 0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(icon, size: 18, color: c),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade700, fontWeight: FontWeight.w600),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(value, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: c)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOverviewTab() {
+    final Map<String, dynamic> kpis =
+        Map<String, dynamic>.from(_dashboard['kpis'] as Map? ?? const <String, dynamic>{});
+    final Map<String, dynamic> statusCounts =
+        Map<String, dynamic>.from(kpis['statusCounts'] as Map? ?? const <String, dynamic>{});
+    final Map<String, dynamic> payBreakdown =
+        Map<String, dynamic>.from(kpis['byPaymentMethod'] as Map? ?? const <String, dynamic>{});
+    final List<dynamic> alerts = _dashboard['alerts'] as List? ?? const <dynamic>[];
+    final List<dynamic> series = _dashboard['chartSeries'] as List? ?? const <dynamic>[];
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            for (final String p in const <String>['daily', 'weekly', 'monthly', 'yearly', 'all'])
+              ChoiceChip(
+                label: Text(p.toUpperCase()),
+                selected: _period == p,
+                selectedColor: _brandGreen.withValues(alpha: 0.15),
+                onSelected: (_) {
+                  setState(() => _period = p);
+                  _loadAll();
+                },
+              ),
+            const SizedBox(width: 8),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+              onPressed: _openCreateOfflineOrderDialog,
+              icon: const Icon(Icons.add_box_outlined, size: 18),
+              label: const Text('Create Offline Delivery'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        if (alerts.isNotEmpty) ...<Widget>[
+          for (final dynamic a in alerts)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.amber.shade300),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Icon(Icons.warning_amber_rounded, color: Colors.amber.shade900),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('${(a as Map)['message']}', style: TextStyle(color: Colors.amber.shade900, fontWeight: FontWeight.w600))),
+                ],
+              ),
+            ),
+          const SizedBox(height: 6),
+        ],
+        Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: <Widget>[
+            _kpiCard('Total Deliveries', '${kpis['totalDeliveries'] ?? 0}', Icons.local_shipping_outlined),
+            _kpiCard('Online App Orders', '${kpis['onlineOrders'] ?? 0}', Icons.phone_android),
+            _kpiCard('Offline Desk/Walk-in', '${kpis['offlineOrders'] ?? 0}', Icons.storefront),
+            _kpiCard('Active / Inactive Riders', '${kpis['activeRiders'] ?? 0} / ${kpis['inactiveRiders'] ?? 0}', Icons.two_wheeler),
+            _kpiCard('Total Revenue', _naira(kpis['totalRevenue']), Icons.payments_outlined),
+            _kpiCard('Collected Payments', _naira(kpis['collectedPayments']), Icons.verified_outlined, accent: Colors.teal.shade700),
+            _kpiCard('Outstanding Payments', _naira(kpis['outstandingPayments']), Icons.pending_actions, accent: Colors.orange.shade800),
+            _kpiCard('Rider Earnings', _naira(kpis['riderEarnings']), Icons.account_balance_wallet_outlined),
+            _kpiCard('Company Earnings', _naira(kpis['companyEarnings']), Icons.business_center_outlined),
+            _kpiCard('Total Expenses', _naira(kpis['totalExpenses']), Icons.receipt_long, accent: Colors.red.shade700),
+            _kpiCard('Net Profit', _naira(kpis['netProfit']), Icons.trending_up, accent: _brandDark),
+          ],
+        ),
+        const SizedBox(height: 18),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text('Delivery Status Breakdown', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: statusCounts.entries
+                      .map((e) => Chip(label: Text('${e.key}: ${e.value}')))
+                      .toList(),
+                ),
+                const Divider(height: 24),
+                const Text('Collected Revenue by Payment Method', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    Text('Cash: ${_naira(payBreakdown['CASH'])}'),
+                    Text('POS: ${_naira(payBreakdown['POS'])}'),
+                    Text('Bank Transfer: ${_naira(payBreakdown['BANK_TRANSFER'])}'),
+                    Text('Wallet: ${_naira(payBreakdown['WALLET'])}'),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (series.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const Text('Daily Order & Revenue Performance', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  const SizedBox(height: 10),
+                  for (final dynamic pt in series.reversed.take(10))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: <Widget>[
+                          SizedBox(width: 96, child: Text('${(pt as Map)['date']}', style: const TextStyle(fontSize: 12))),
+                          Expanded(
+                            child: LinearProgressIndicator(
+                              value: ((pt['orders'] as num? ?? 0) / 20).clamp(0.05, 1.0).toDouble(),
+                              color: _brandGreen,
+                              backgroundColor: _brandSurface,
+                              minHeight: 10,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text('${pt['orders']} orders • ${_naira(pt['revenue'])}', style: const TextStyle(fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildOrdersTab() {
+    return Column(
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              SizedBox(
+                width: 240,
+                child: TextField(
+                  decoration: const InputDecoration(
+                    hintText: 'Search tracking #, sender, receiver...',
+                    prefixIcon: Icon(Icons.search),
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                  onSubmitted: (v) {
+                    setState(() => _orderSearch = v);
+                    _loadAll();
+                  },
+                ),
+              ),
+              DropdownButton<String>(
+                value: _orderStatus,
+                items: const <String>['ALL', 'PENDING', 'ASSIGNED', 'ACCEPTED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED', 'FAILED', 'RETURNED', 'CANCELLED']
+                    .map((s) => DropdownMenuItem(value: s, child: Text('Status: $s')))
+                    .toList(),
+                onChanged: (v) {
+                  setState(() => _orderStatus = v ?? 'ALL');
+                  _loadAll();
+                },
+              ),
+              DropdownButton<String>(
+                value: _orderSource,
+                items: const <String>['ALL', 'ONLINE_APP', 'OFFLINE_WALK_IN', 'OFFLINE_OFFICE', 'OFFLINE_PHONE']
+                    .map((s) => DropdownMenuItem(value: s, child: Text('Source: $s')))
+                    .toList(),
+                onChanged: (v) {
+                  setState(() => _orderSource = v ?? 'ALL');
+                  _loadAll();
+                },
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+                onPressed: _openCreateOfflineOrderDialog,
+                icon: const Icon(Icons.add),
+                label: const Text('Create Offline Delivery'),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _orders.isEmpty
+              ? const Center(child: Text('No delivery orders match the current filter.'))
+              : ListView.separated(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: _orders.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (_, int i) {
+                    final Map<String, dynamic> o = _orders[i];
+                    final bool unpaidOffline =
+                        o['paymentStatus'] != 'PAID' && o['paymentMethod'] != 'WALLET' && o['status'] != 'CANCELLED';
+                    return Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: Text(
+                                    '${o['trackingNumber']} • ${o['orderSource'] ?? 'ONLINE_APP'} • ${o['deliveryScope'] ?? 'INTRASTATE'}',
+                                    style: const TextStyle(fontWeight: FontWeight.bold, color: _brandDark),
+                                  ),
+                                ),
+                                Chip(label: Text('${o['status']}')),
+                                const SizedBox(width: 6),
+                                Chip(label: Text('${o['paymentStatus']} (${o['paymentMethod'] ?? 'WALLET'})')),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text('From: ${o['senderName']} (${o['senderPhone']}) — ${o['pickupAddress']} (${o['pickupState'] ?? ''})'),
+                            Text('To: ${o['receiverName']} (${o['receiverPhone']}) — ${o['deliveryAddress']} (${o['deliveryState'] ?? ''})'),
+                            Text('Parcel: ${o['packageName']} • Fee: ${_naira(o['deliveryFee'])} • Rider: ${(o['riderName']?.toString().isNotEmpty == true) ? o['riderName'] : 'Unassigned'}'),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: <Widget>[
+                                if (unpaidOffline)
+                                  OutlinedButton.icon(
+                                    onPressed: () => _confirmPaymentDialog(o),
+                                    icon: const Icon(Icons.verified, size: 16),
+                                    label: const Text('Confirm Payment'),
+                                  ),
+                                OutlinedButton.icon(
+                                  onPressed: () => _updateStatusDialog(o),
+                                  icon: const Icon(Icons.sync_alt, size: 16),
+                                  label: const Text('Update Status / POD'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: () async {
+                                    await Clipboard.setData(ClipboardData(text: o['trackingUrl']?.toString() ?? ''));
+                                    _snack('Tracking link copied: ${o['trackingUrl']}');
+                                  },
+                                  icon: const Icon(Icons.link, size: 16),
+                                  label: const Text('Copy Tracking Link'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: () async {
+                                    try {
+                                      final String html = await _api.getDocumentHtml(o['_id'].toString(), waybill: false);
+                                      await Clipboard.setData(ClipboardData(text: html));
+                                      _snack('Printable Receipt HTML copied (ready to print/save).');
+                                    } catch (e) {
+                                      _snack(e.toString(), error: true);
+                                    }
+                                  },
+                                  icon: const Icon(Icons.receipt, size: 16),
+                                  label: const Text('Receipt'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: () async {
+                                    try {
+                                      final String html = await _api.getDocumentHtml(o['_id'].toString(), waybill: true);
+                                      await Clipboard.setData(ClipboardData(text: html));
+                                      _snack('Printable Waybill HTML copied (ready to print/save).');
+                                    } catch (e) {
+                                      _snack(e.toString(), error: true);
+                                    }
+                                  },
+                                  icon: const Icon(Icons.description_outlined, size: 16),
+                                  label: const Text('Waybill'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRidersTab() {
+    if (_riders.isEmpty) {
+      return const Center(child: Text('No delivery riders found in your assigned territory.'));
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.all(14),
+      itemCount: _riders.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 8),
+      itemBuilder: (_, int i) {
+        final Map<String, dynamic> r = _riders[i];
+        final Map<String, dynamic> perf = Map<String, dynamic>.from(r['performance'] as Map? ?? const <String, dynamic>{});
+        final Map<String, dynamic> gps = Map<String, dynamic>.from(r['gps'] as Map? ?? const <String, dynamic>{});
+        final Map<String, dynamic> profile = Map<String, dynamic>.from(r['riderProfile'] as Map? ?? const <String, dynamic>{});
+        return Card(
+          child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: r['isAvailable'] == true ? _brandGreen : Colors.grey.shade400,
+              child: const Icon(Icons.two_wheeler, color: Colors.white),
+            ),
+            title: Text('${r['fullName']} (${r['phone']}) — ${r['state'] ?? ''}'),
+            subtitle: Text(
+              'Status: ${r['status']} • Verification: ${profile['verificationStatus'] ?? 'PENDING'} • Plate: ${profile['motorcyclePlate'] ?? 'N/A'}\n'
+              'Delivered: ${perf['delivered'] ?? 0}/${perf['totalAssigned'] ?? 0} (${perf['completionRate'] ?? 0}%) • Wallet: ${_naira(r['walletBalance'])}\n'
+              'GPS: ${gps['status'] == 'LIVE_CONSENTED' ? 'Lat ${gps['latitude']}, Lng ${gps['longitude']}' : (gps['message'] ?? 'Unavailable (never simulated)')}',
+            ),
+            isThreeLine: true,
+            trailing: Switch(
+              value: r['isAvailable'] == true,
+              activeThumbColor: _brandGreen,
+              onChanged: (bool val) async {
+                try {
+                  await _api.updateRider(r['_id'].toString(), <String, dynamic>{'isAvailable': val});
+                  await _loadAll();
+                } catch (e) {
+                  _snack(e.toString(), error: true);
+                }
+              },
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildFinancialsTab() {
+    final TextEditingController expAmt = TextEditingController();
+    final TextEditingController expDesc = TextEditingController();
+    final TextEditingController expRef = TextEditingController();
+    final TextEditingController countedCash = TextEditingController();
+    final TextEditingController recNotes = TextEditingController();
+    String expCat = 'FUEL';
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: <Widget>[
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text('Pricing & Commission Control Status', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                const SizedBox(height: 6),
+                Text('Global Commission System: ${(_pricing['commissionControl'] as Map?)?['enabled'] == true ? 'ACTIVE' : 'PAUSED (Preserved — Head Office controlled)'}'),
+                Text('Supported Pricing Models: ${(_pricing['pricingModelsSupported'] as List? ?? const <dynamic>[]).join(', ')}'),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text('Record Delivery Expense', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    SizedBox(
+                      width: 170,
+                      child: DropdownButtonFormField<String>(
+                        initialValue: expCat,
+                        decoration: const InputDecoration(labelText: 'Category'),
+                        items: const <String>['FUEL', 'MAINTENANCE', 'PACKAGING', 'OFFICE', 'OTHER']
+                            .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                            .toList(),
+                        onChanged: (v) => expCat = v ?? expCat,
+                      ),
+                    ),
+                    SizedBox(width: 140, child: TextField(controller: expAmt, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Amount (₦)'))),
+                    SizedBox(width: 240, child: TextField(controller: expDesc, decoration: const InputDecoration(labelText: 'Description'))),
+                    SizedBox(width: 160, child: TextField(controller: expRef, decoration: const InputDecoration(labelText: 'Receipt Ref'))),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+                      onPressed: () async {
+                        try {
+                          await _api.recordExpense(<String, dynamic>{
+                            'category': expCat,
+                            'amount': double.tryParse(expAmt.text.trim()) ?? 0,
+                            'description': expDesc.text.trim(),
+                            'reference': expRef.text.trim(),
+                          });
+                          _snack('Expense recorded.');
+                          await _loadAll();
+                        } catch (e) {
+                          _snack(e.toString(), error: true);
+                        }
+                      },
+                      child: const Text('Save Expense'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                for (final Map<String, dynamic> ex in _expenses.take(8))
+                  ListTile(
+                    dense: true,
+                    title: Text('${ex['category']} — ${_naira(ex['amount'])} (${ex['description']})'),
+                    subtitle: Text('Ref: ${ex['reference'] ?? 'N/A'} • ${ex['incurredAt']}'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text('Daily Cash Reconciliation', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    SizedBox(width: 180, child: TextField(controller: countedCash, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Counted Cash Today (₦)'))),
+                    SizedBox(width: 280, child: TextField(controller: recNotes, decoration: const InputDecoration(labelText: 'Reconciliation Notes'))),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+                      onPressed: () async {
+                        try {
+                          await _api.submitReconciliation(<String, dynamic>{
+                            'countedCash': double.tryParse(countedCash.text.trim()) ?? 0,
+                            'notes': recNotes.text.trim(),
+                          });
+                          _snack('Daily cash reconciliation submitted.');
+                          await _loadAll();
+                        } catch (e) {
+                          _snack(e.toString(), error: true);
+                        }
+                      },
+                      child: const Text('Submit Reconciliation'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                for (final Map<String, dynamic> rec in _reconciliations.take(8))
+                  ListTile(
+                    dense: true,
+                    title: Text('${rec['dateKey']} — Expected ${_naira(rec['expectedCash'])} | Counted ${_naira(rec['countedCash'])} | Variance ${_naira(rec['variance'])}'),
+                    subtitle: Text('POS: ${_naira(rec['posTotal'])} • Transfer: ${_naira(rec['bankTransferTotal'])} • Wallet: ${_naira(rec['walletTotal'])}'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text('Recent Delivery Audit Trail', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                for (final Map<String, dynamic> log in _auditLogs.take(10))
+                  ListTile(
+                    dense: true,
+                    title: Text('${log['action']} — ${log['summary']}'),
+                    subtitle: Text('${log['actorRole']} • ${log['createdAt']}'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildReportsTab() {
+    final List<dynamic> rankings = _analytics['riderRankings'] as List? ?? const <dynamic>[];
+    final Map<String, dynamic> byState = Map<String, dynamic>.from(_analytics['byState'] as Map? ?? const <String, dynamic>{});
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                'Orders: ${_analytics['totalOrders'] ?? 0} • Completion Rate: ${_analytics['completionRate'] ?? 0}% • Avg Duration: ${_analytics['averageDeliveryMinutes'] ?? 0} mins',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+              onPressed: () async {
+                try {
+                  final String csv = await _api.exportOrdersCsv(period: _period);
+                  await Clipboard.setData(ClipboardData(text: csv));
+                  _snack('CSV report copied to clipboard (${csv.split('\n').length - 1} rows).');
+                } catch (e) {
+                  _snack(e.toString(), error: true);
+                }
+              },
+              icon: const Icon(Icons.download),
+              label: const Text('Export CSV'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text('Performance by State', style: TextStyle(fontWeight: FontWeight.bold)),
+                for (final MapEntry<String, dynamic> e in byState.entries)
+                  ListTile(
+                    dense: true,
+                    title: Text(e.key),
+                    trailing: Text('${(e.value as Map)['count']} orders • ${(e.value as Map)['delivered']} delivered • ${_naira((e.value as Map)['paidRevenue'])}'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text('Rider Performance Rankings', style: TextStyle(fontWeight: FontWeight.bold)),
+                if (rankings.isEmpty) const Padding(padding: EdgeInsets.all(8), child: Text('No rider delivery rankings yet.')),
+                for (final dynamic r in rankings)
+                  ListTile(
+                    dense: true,
+                    title: Text('${(r as Map)['riderName']}'),
+                    trailing: Text('${r['delivered']}/${r['assigned']} (${r['completionRate']}%) • ${_naira(r['revenue'])}'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSupportTab() {
+    final TextEditingController name = TextEditingController();
+    final TextEditingController phone = TextEditingController();
+    final TextEditingController trk = TextEditingController();
+    final TextEditingController desc = TextEditingController();
+    String category = 'DELAY';
+
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: <Widget>[
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text('Log Delivery Customer Complaint / Parcel Issue', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    SizedBox(width: 180, child: TextField(controller: name, decoration: const InputDecoration(labelText: 'Customer Name *'))),
+                    SizedBox(width: 160, child: TextField(controller: phone, decoration: const InputDecoration(labelText: 'Phone *'))),
+                    SizedBox(width: 180, child: TextField(controller: trk, decoration: const InputDecoration(labelText: 'Tracking # (optional)'))),
+                    SizedBox(
+                      width: 190,
+                      child: DropdownButtonFormField<String>(
+                        initialValue: category,
+                        decoration: const InputDecoration(labelText: 'Category'),
+                        items: const <String>['DELAY', 'MISSING_PARCEL', 'DAMAGED_PARCEL', 'RIDER_BEHAVIOR', 'PAYMENT_DISPUTE', 'OTHER']
+                            .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                            .toList(),
+                        onChanged: (v) => category = v ?? category,
+                      ),
+                    ),
+                    SizedBox(width: 300, child: TextField(controller: desc, decoration: const InputDecoration(labelText: 'Issue Description *'))),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+                      onPressed: () async {
+                        try {
+                          await _api.createComplaint(<String, dynamic>{
+                            'customerName': name.text.trim(),
+                            'customerPhone': phone.text.trim(),
+                            'trackingNumber': trk.text.trim(),
+                            'category': category,
+                            'description': desc.text.trim(),
+                          });
+                          _snack('Complaint logged.');
+                          await _loadAll();
+                        } catch (e) {
+                          _snack(e.toString(), error: true);
+                        }
+                      },
+                      child: const Text('Log Complaint'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        for (final Map<String, dynamic> c in _complaints)
+          Card(
+            child: ListTile(
+              title: Text('${c['complaintNumber']} • ${c['category']} (${c['status']})'),
+              subtitle: Text('${c['customerName']} (${c['customerPhone']}) • Tracking: ${c['trackingNumber'] ?? 'N/A'}\n${c['description']}'),
+              isThreeLine: true,
+              trailing: Wrap(
+                spacing: 6,
+                children: <Widget>[
+                  if (c['status'] != 'ESCALATED' && c['status'] != 'RESOLVED')
+                    OutlinedButton(
+                      onPressed: () async {
+                        await _api.updateComplaint(c['_id'].toString(), <String, dynamic>{'status': 'ESCALATED', 'note': 'Escalated to Head Office'});
+                        await _loadAll();
+                      },
+                      child: const Text('Escalate'),
+                    ),
+                  if (c['status'] != 'RESOLVED')
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+                      onPressed: () async {
+                        await _api.updateComplaint(c['_id'].toString(), <String, dynamic>{'status': 'RESOLVED', 'resolutionNote': 'Resolved by Delivery Manager'});
+                        await _loadAll();
+                      },
+                      child: const Text('Resolve'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildManagersTab() {
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            const Expanded(
+              child: Text('Head Office: Delivery Managers & Assigned Territories', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+              onPressed: _openCreateManagerDialog,
+              icon: const Icon(Icons.person_add),
+              label: const Text('Create Delivery Manager'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_managers.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('No DELIVERY_MANAGER accounts created yet. Click "Create Delivery Manager" above to create one and assign their territory.'),
+            ),
+          ),
+        for (final Map<String, dynamic> m in _managers)
+          Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: m['status'] == 'ACTIVE' ? _brandGreen : Colors.grey,
+                child: const Icon(Icons.manage_accounts, color: Colors.white),
+              ),
+              title: Text('${m['fullName'] ?? m['name']} (${m['email']})'),
+              subtitle: Text(
+                'Status: ${m['status']} • States: ${((m['deliveryTerritory'] as Map?)?['states'] as List? ?? const <dynamic>[]).join(', ')} • '
+                'Interstate: ${(m['deliveryTerritory'] as Map?)?['allowInterstate'] != false ? 'Yes' : 'No'} • '
+                'Pricing Auth: ${(m['deliveryTerritory'] as Map?)?['canManagePricing'] == true ? 'Yes' : 'No'}',
+              ),
+              trailing: OutlinedButton(
+                onPressed: () async {
+                  final String nextStatus = m['status'] == 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+                  await _api.updateDeliveryManagerTerritory(m['_id'].toString(), <String, dynamic>{'status': nextStatus});
+                  _snack('Manager status changed to $nextStatus.');
+                  await _loadAll();
+                },
+                child: Text(m['status'] == 'ACTIVE' ? 'Deactivate' : 'Activate'),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _brandSurface,
+      appBar: AppBar(
+        backgroundColor: _brandGreen,
+        foregroundColor: Colors.white,
+        title: const Text('ServicePay Delivery Management Center'),
+        actions: <Widget>[
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadAll),
+        ],
+        bottom: TabBar(
+          controller: _tabController,
+          isScrollable: true,
+          indicatorColor: Colors.white,
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white70,
+          tabs: <Tab>[
+            const Tab(icon: Icon(Icons.dashboard_outlined), text: 'Overview'),
+            const Tab(icon: Icon(Icons.local_shipping_outlined), text: 'Orders & Offline'),
+            const Tab(icon: Icon(Icons.two_wheeler), text: 'Riders'),
+            const Tab(icon: Icon(Icons.account_balance_outlined), text: 'Financials'),
+            const Tab(icon: Icon(Icons.analytics_outlined), text: 'Reports'),
+            const Tab(icon: Icon(Icons.support_agent), text: 'Support'),
+            if (widget.isHeadOffice)
+              const Tab(icon: Icon(Icons.admin_panel_settings_outlined), text: 'Managers'),
+          ],
+        ),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator(color: _brandGreen))
+          : _error.isNotEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(_error, style: const TextStyle(color: Colors.red)),
+                      const SizedBox(height: 10),
+                      ElevatedButton(onPressed: _loadAll, child: const Text('Retry')),
+                    ],
+                  ),
+                )
+              : TabBarView(
+                  controller: _tabController,
+                  children: <Widget>[
+                    _buildOverviewTab(),
+                    _buildOrdersTab(),
+                    _buildRidersTab(),
+                    _buildFinancialsTab(),
+                    _buildReportsTab(),
+                    _buildSupportTab(),
+                    if (widget.isHeadOffice) _buildManagersTab(),
+                  ],
+                ),
+    );
+  }
+}

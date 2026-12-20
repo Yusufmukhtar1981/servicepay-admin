@@ -6,9 +6,16 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class DeliveryCenterApiException implements Exception {
-  const DeliveryCenterApiException(this.message, {this.statusCode});
+  const DeliveryCenterApiException(
+    this.message, {
+    this.statusCode,
+    this.code,
+    this.existingAccount,
+  });
   final String message;
   final int? statusCode;
+  final String? code;
+  final Map<String, dynamic>? existingAccount;
 
   @override
   String toString() => message;
@@ -71,6 +78,10 @@ class AdminDeliveryCenterApi {
             ? body['message'].toString()
             : 'Delivery Center request failed (${res.statusCode}).',
         statusCode: res.statusCode,
+        code: body['code']?.toString(),
+        existingAccount: body['existingAccount'] is Map
+            ? Map<String, dynamic>.from(body['existingAccount'] as Map)
+            : null,
       );
     }
     return body['data'];
@@ -244,14 +255,35 @@ class AdminDeliveryCenterApi {
     return bytes;
   }
 
-  Future<List<Map<String, dynamic>>> getRiders() async {
+  Future<List<Map<String, dynamic>>> getRiders({
+    String period = 'monthly',
+    String? officeId,
+    String search = '',
+  }) async {
+    final Map<String, String> q = <String, String>{'period': period};
+    if (officeId != null && officeId.isNotEmpty) q['officeId'] = officeId;
+    if (search.trim().isNotEmpty) q['search'] = search.trim();
     final http.Response res = await _client
-        .get(_uri('/riders'), headers: await _headers())
+        .get(_uri('/riders', q), headers: await _headers())
         .timeout(requestTimeout);
     final dynamic data = _decode(res);
     return data is List
         ? data.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList()
         : <Map<String, dynamic>>[];
+  }
+
+  Future<Map<String, dynamic>> createRider(Map<String, dynamic> payload) async {
+    final http.Response res = await _client
+        .post(_uri('/riders'), headers: await _headers(), body: jsonEncode(payload))
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<Map<String, dynamic>> linkExistingAccountAsRider(Map<String, dynamic> payload) async {
+    final http.Response res = await _client
+        .post(_uri('/riders/link-account'), headers: await _headers(), body: jsonEncode(payload))
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
   }
 
   Future<Map<String, dynamic>> updateRider(String riderId, Map<String, dynamic> payload) async {
@@ -260,6 +292,31 @@ class AdminDeliveryCenterApi {
           _uri('/riders/$riderId'),
           headers: await _headers(),
           body: jsonEncode(payload),
+        )
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<Map<String, dynamic>> submitRiderDocuments(String riderId, Map<String, dynamic> payload) async {
+    final http.Response res = await _client
+        .post(_uri('/riders/$riderId/documents'), headers: await _headers(), body: jsonEncode(payload))
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<Map<String, dynamic>> transferRiderBetweenOffices(
+    String riderId, {
+    required String targetOfficeId,
+    String reason = '',
+  }) async {
+    final http.Response res = await _client
+        .post(
+          _uri('/riders/$riderId/transfer-office'),
+          headers: await _headers(),
+          body: jsonEncode(<String, dynamic>{
+            'targetOfficeId': targetOfficeId,
+            'reason': reason,
+          }),
         )
         .timeout(requestTimeout);
     return Map<String, dynamic>.from(_decode(res) as Map);

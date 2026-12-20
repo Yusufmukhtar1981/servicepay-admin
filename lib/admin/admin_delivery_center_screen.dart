@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'admin_delivery_center_api.dart';
+import 'admin_delivery_center_riders_widgets.dart';
 import 'admin_delivery_document_actions.dart';
 
 class AdminDeliveryCenterScreen extends StatefulWidget {
@@ -1298,47 +1299,26 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
   }
 
   Widget _buildRidersTab() {
-    if (_riders.isEmpty) {
-      return const Center(child: Text('No delivery riders found in your assigned territory.'));
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.all(14),
-      itemCount: _riders.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 8),
-      itemBuilder: (_, int i) {
-        final Map<String, dynamic> r = _riders[i];
-        final Map<String, dynamic> perf = Map<String, dynamic>.from(r['performance'] as Map? ?? const <String, dynamic>{});
-        final Map<String, dynamic> gps = Map<String, dynamic>.from(r['gps'] as Map? ?? const <String, dynamic>{});
-        final Map<String, dynamic> profile = Map<String, dynamic>.from(r['riderProfile'] as Map? ?? const <String, dynamic>{});
-        return Card(
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor: r['isAvailable'] == true ? _brandGreen : Colors.grey.shade400,
-              child: const Icon(Icons.two_wheeler, color: Colors.white),
-            ),
-            title: Text('${r['fullName']} (${r['phone']}) — ${r['state'] ?? ''}'),
-            subtitle: Text(
-              'Status: ${r['status']} • Verification: ${profile['verificationStatus'] ?? 'PENDING'} • Plate: ${profile['motorcyclePlate'] ?? 'N/A'}\n'
-              'Delivered: ${perf['delivered'] ?? 0}/${perf['totalAssigned'] ?? 0} (${perf['completionRate'] ?? 0}%) • Wallet: ${_naira(r['walletBalance'])}\n'
-              'GPS: ${gps['status'] == 'LIVE_CONSENTED' ? 'Lat ${gps['latitude']}, Lng ${gps['longitude']}' : (gps['message'] ?? 'Unavailable (never simulated)')}',
-            ),
-            isThreeLine: true,
-            trailing: Switch(
-              value: r['isAvailable'] == true,
-              // ignore: deprecated_member_use
-              activeColor: _brandGreen,
-              onChanged: (bool val) async {
-                try {
-                  await _api.updateRider(r['_id'].toString(), <String, dynamic>{'isAvailable': val});
-                  await _loadAll();
-                } catch (e) {
-                  _snack(e.toString(), error: true);
-                }
-              },
-            ),
-          ),
-        );
+    final Map<String, dynamic> identity = Map<String, dynamic>.from(
+      _dashboard['identity'] as Map? ?? const <String, dynamic>{},
+    );
+    final dynamic rawOffice = _dashboard['assignedOffice'] ?? identity['office'];
+    final Map<String, dynamic>? assignedOffice = rawOffice is Map
+        ? Map<String, dynamic>.from(rawOffice)
+        : null;
+    return AdminDeliveryCenterRidersTab(
+      api: _api,
+      riders: _riders,
+      offices: _offices,
+      isHeadOffice: widget.isHeadOffice,
+      assignedOffice: assignedOffice,
+      period: _period,
+      onPeriodChanged: (String nextPeriod) {
+        setState(() => _period = nextPeriod);
+        _loadAll();
       },
+      onRefresh: _loadAll,
+      onMessage: _snack,
     );
   }
 

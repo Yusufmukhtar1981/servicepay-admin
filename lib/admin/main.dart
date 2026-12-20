@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'admin_control_center_screen.dart';
+import 'admin_data_providers_screen.dart';
 import 'admin_permissions.dart';
 import 'admin_session_gate.dart';
 import 'admin_phone_financing_screen.dart';
@@ -102,6 +103,12 @@ class ServicepayAdminApp extends StatelessWidget {
             ),
         '/control-center/customer-analytics': (_) => const AdminSessionGate(
               fallback: _ControlCenterRouteGate(moduleId: 'customer-analytics'),
+            ),
+        '/data-providers': (_) => const AdminSessionGate(
+              fallback: AdminDataProvidersScreen(),
+            ),
+        '/control-center/data-providers': (_) => const AdminSessionGate(
+              fallback: AdminDataProvidersScreen(),
             ),
       },
     );

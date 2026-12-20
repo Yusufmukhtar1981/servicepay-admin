@@ -20,9 +20,24 @@ class AdminDataProvidersApi {
 
   Future<Map<String, String>> _headers() async {
     final loader = _tokenLoader;
-    final token = loader != null
-        ? await loader()
-        : (await SharedPreferences.getInstance()).getString('token');
+    String? token;
+    if (loader != null) {
+      token = await loader();
+    } else {
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in const <String>[
+        'auth_token',
+        'token',
+        'access_token',
+        'accessToken',
+      ]) {
+        final v = (prefs.getString(key) ?? '').trim();
+        if (v.isNotEmpty) {
+          token = v;
+          break;
+        }
+      }
+    }
     return <String, String>{
       'Content-Type': 'application/json',
       'Accept': 'application/json',

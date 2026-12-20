@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'admin_control_center_api.dart';
 import 'admin_control_center_download.dart';
+import 'admin_data_providers_screen.dart';
 import 'admin_permissions.dart';
 import 'login_screen.dart';
 
@@ -255,7 +256,30 @@ class _AdminControlCenterScreenState extends State<AdminControlCenterScreen> {
           return Wrap(
             spacing: 12,
             runSpacing: 12,
-            children: _modules
+            children: [
+              SizedBox(
+                width: width,
+                child: Card(
+                  key: const Key('control_center_data_providers_card'),
+                  child: ListTile(
+                    leading: const Icon(Icons.cell_tower_rounded, color: Color(0xFF0F3D2E)),
+                    title: const Text(
+                      'Data Providers',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: const Text(
+                      'Telecom Abode & VTUGATE routing, balances, sync & pricing',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const AdminDataProvidersScreen(),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              ..._modules
                 .map(
                   (m) => SizedBox(
                     width: width,
@@ -273,8 +297,8 @@ class _AdminControlCenterScreenState extends State<AdminControlCenterScreen> {
                       ),
                     ),
                   ),
-                )
-                .toList(),
+                ),
+            ],
           );
         },
       ),

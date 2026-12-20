@@ -64,6 +64,7 @@ import 'edupay_control_center_screen.dart';
 import 'phase1_operations_screen.dart';
 import 'hierarchy_management_screen.dart';
 import 'provider_management_screen.dart';
+import 'admin_data_providers_screen.dart';
 import 'revenue_account_screen.dart';
 import 'profit_analytics_screen.dart';
 import 'properties_management_screen.dart';
@@ -1024,6 +1025,13 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         icon: Icons.hub_outlined,
         activeIcon: Icons.hub_rounded,
         label: 'Provider Management',
+      );
+
+      addNavigationPage(
+        page: const AdminDataProvidersScreen(),
+        icon: Icons.cell_tower_outlined,
+        activeIcon: Icons.cell_tower_rounded,
+        label: 'Data Providers',
       );
 
       addNavigationPage(

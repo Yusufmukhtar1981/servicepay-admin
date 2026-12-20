@@ -190,7 +190,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                         children: <Widget>[
                           Expanded(
                             child: DropdownButtonFormField<String>(
-                              initialValue: source,
+                              // ignore: deprecated_member_use
+                              value: source,
                               decoration: const InputDecoration(labelText: 'Order Source'),
                               items: const <DropdownMenuItem<String>>[
                                 DropdownMenuItem(value: 'OFFLINE_WALK_IN', child: Text('Walk-in')),
@@ -203,7 +204,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                           const SizedBox(width: 10),
                           Expanded(
                             child: DropdownButtonFormField<String>(
-                              initialValue: scope,
+                              // ignore: deprecated_member_use
+                              value: scope,
                               decoration: const InputDecoration(labelText: 'Delivery Scope'),
                               items: const <DropdownMenuItem<String>>[
                                 DropdownMenuItem(value: 'INTRASTATE', child: Text('Intrastate')),
@@ -247,7 +249,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                       const SizedBox(height: 8),
                       if (_branches.isNotEmpty)
                         DropdownButtonFormField<String?>(
-                          initialValue: selectedBranchId,
+                          // ignore: deprecated_member_use
+                          value: selectedBranchId,
                           decoration: const InputDecoration(labelText: 'Branch'),
                           items: _branches
                               .map((b) => DropdownMenuItem<String?>(
@@ -274,7 +277,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                         children: <Widget>[
                           Expanded(
                             child: DropdownButtonFormField<String>(
-                              initialValue: paymentMethod,
+                              // ignore: deprecated_member_use
+                              value: paymentMethod,
                               decoration: const InputDecoration(labelText: 'Payment Method'),
                               items: const <DropdownMenuItem<String>>[
                                 DropdownMenuItem(value: 'CASH', child: Text('Cash')),
@@ -287,7 +291,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                           const SizedBox(width: 10),
                           Expanded(
                             child: DropdownButtonFormField<String>(
-                              initialValue: speed,
+                              // ignore: deprecated_member_use
+                              value: speed,
                               decoration: const InputDecoration(labelText: 'Service Tier'),
                               items: const <DropdownMenuItem<String>>[
                                 DropdownMenuItem(value: 'STANDARD', child: Text('Standard')),
@@ -300,7 +305,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                       ),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<String?>(
-                        initialValue: selectedRiderId,
+                        // ignore: deprecated_member_use
+                        value: selectedRiderId,
                         decoration: const InputDecoration(labelText: 'Assign Rider (Optional)'),
                         items: <DropdownMenuItem<String?>>[
                           const DropdownMenuItem<String?>(value: null, child: Text('Leave Unassigned (Pending)')),
@@ -385,7 +391,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
               Text('Exact Delivery Fee: ${_naira(fee)}', style: const TextStyle(fontWeight: FontWeight.bold)),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
-                initialValue: method,
+                // ignore: deprecated_member_use
+                value: method,
                 decoration: const InputDecoration(labelText: 'Verified Payment Method'),
                 items: const <DropdownMenuItem<String>>[
                   DropdownMenuItem(value: 'CASH', child: Text('Cash')),
@@ -450,7 +457,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
               Text('Current Status: ${order['status']}'),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
-                initialValue: nextStatus,
+                // ignore: deprecated_member_use
+                value: nextStatus,
                 decoration: const InputDecoration(labelText: 'Next Status'),
                 items: statuses.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
                 onChanged: (v) => setDlg(() => nextStatus = v ?? nextStatus),
@@ -463,7 +471,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
               if (nextStatus == 'DELIVERED') ...<Widget>[
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
-                  initialValue: podMethod,
+                  // ignore: deprecated_member_use
+                  value: podMethod,
                   decoration: const InputDecoration(labelText: 'Proof of Delivery Method'),
                   items: const <DropdownMenuItem<String>>[
                     DropdownMenuItem(value: 'OTP', child: Text('OTP Code')),
@@ -950,7 +959,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
             isThreeLine: true,
             trailing: Switch(
               value: r['isAvailable'] == true,
-              activeThumbColor: _brandGreen,
+              // ignore: deprecated_member_use
+              activeColor: _brandGreen,
               onChanged: (bool val) async {
                 try {
                   await _api.updateRider(r['_id'].toString(), <String, dynamic>{'isAvailable': val});
@@ -1007,7 +1017,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                     SizedBox(
                       width: 170,
                       child: DropdownButtonFormField<String>(
-                        initialValue: expCat,
+                        // ignore: deprecated_member_use
+                        value: expCat,
                         decoration: const InputDecoration(labelText: 'Category'),
                         items: const <String>['FUEL', 'MAINTENANCE', 'PACKAGING', 'OFFICE', 'OTHER']
                             .map((c) => DropdownMenuItem(value: c, child: Text(c)))
@@ -1214,7 +1225,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                     SizedBox(
                       width: 190,
                       child: DropdownButtonFormField<String>(
-                        initialValue: category,
+                        // ignore: deprecated_member_use
+                        value: category,
                         decoration: const InputDecoration(labelText: 'Category'),
                         items: const <String>['DELAY', 'MISSING_PARCEL', 'DAMAGED_PARCEL', 'RIDER_BEHAVIOR', 'PAYMENT_DISPUTE', 'OTHER']
                             .map((c) => DropdownMenuItem(value: c, child: Text(c)))

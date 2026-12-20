@@ -124,6 +124,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _FintechItem('Airtime To Cash', Icons.currency_exchange_outlined),
         _FintechItem('Service Pricing', Icons.price_change_outlined),
         _FintechItem('Provider Management', Icons.hub_outlined),
+        _FintechItem('Data Providers', Icons.cell_tower_rounded),
         _FintechItem('Product Availability', Icons.toggle_on_outlined),
       ],
     ),

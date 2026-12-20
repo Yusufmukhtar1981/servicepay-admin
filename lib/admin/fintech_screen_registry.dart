@@ -23,6 +23,7 @@ import 'admin_business_partners_screen.dart';
 import 'admin_referrals_screen.dart';
 
 import 'admin_bank_reconciliation_screen.dart';
+import 'bill_invoice_reconciliation/bill_invoice_reconciliation_screen.dart';
 import 'admin_transaction_requery_screen.dart';
 import 'admin_fintech_operations_screen.dart';
 import 'admin_cards_screen.dart';
@@ -34,6 +35,7 @@ import 'admin_privacy_requests_screen.dart';
 import 'central_customer_records_screen.dart';
 import 'official_records_requests_screen.dart';
 import 'provider_management_screen.dart';
+import 'admin_data_providers_screen.dart';
 // AUTO-GENERATED SAFE REGISTRY.
 // Generated only from ServicePay strict verified screens.
 // Do not manually add unverified screens here.
@@ -99,6 +101,14 @@ Widget? fintechScreenForTitle(String title, {AdminAccess? access}) {
     case 'Transaction Requery':
       return const AdminTransactionRequeryScreen();
 
+    case 'Bill Invoice Reconciliation':
+      // Exact explicit bill_invoices.view only; wildcards and roles never imply it.
+      final Set<String> granted = (access?.permissions ?? const <String>{})
+          .map((String p) => p.trim().toLowerCase())
+          .toSet();
+      if (!granted.contains('bill_invoices.view')) return null;
+      return BillInvoiceReconciliationScreen(permissions: granted);
+
     case 'Bank Reconciliation':
       return const AdminBankReconciliationScreen();
 
@@ -154,6 +164,8 @@ Widget? fintechScreenForTitle(String title, {AdminAccess? access}) {
     case 'Provider Management':
     case 'Payment Providers':
       return const ProviderManagementScreen();
+    case 'Data Providers':
+      return const AdminDataProvidersScreen();
     case 'Staff Management':
       return StaffManagementScreen(role: access?.role ?? '');
     case 'Wallet Funding':

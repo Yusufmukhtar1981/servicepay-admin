@@ -1,0 +1,770 @@
+import 'package:flutter/material.dart';
+
+import 'admin_data_providers_api.dart';
+
+class AdminDataProvidersScreen extends StatefulWidget {
+  const AdminDataProvidersScreen({super.key, this.api});
+
+  final AdminDataProvidersApi? api;
+
+  @override
+  State<AdminDataProvidersScreen> createState() =>
+      _AdminDataProvidersScreenState();
+}
+
+class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
+    with SingleTickerProviderStateMixin {
+  static const Color _forest = Color(0xFF0F3D2E);
+  static const Color _emerald = Color(0xFF16A34A);
+  static const Color _ink = Color(0xFF0F172A);
+  static const Color _muted = Color(0xFF475569);
+
+  late final AdminDataProvidersApi _api = widget.api ?? AdminDataProvidersApi();
+  late final TabController _tabs = TabController(length: 4, vsync: this);
+
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  Map<String, dynamic> _config = <String, dynamic>{};
+  bool _vtugateLiveRoutingActive = false;
+  List<Map<String, dynamic>> _providers = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _alerts = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _auditLogs = <Map<String, dynamic>>[];
+  Map<String, dynamic> _rateLimit = <String, dynamic>{};
+
+  List<Map<String, dynamic>> _plans = <Map<String, dynamic>>[];
+  Map<String, dynamic> _planSummary = <String, dynamic>{};
+  String _selectedNetwork = 'ALL';
+
+  List<Map<String, dynamic>> _transactions = <Map<String, dynamic>>[];
+  String _selectedTxProvider = 'ALL';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAll();
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadAll() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final results = await Future.wait<dynamic>(<Future<dynamic>>[
+        _api.getOverview(),
+        _api.listPlans(network: _selectedNetwork),
+        _api.listTransactions(provider: _selectedTxProvider),
+      ]);
+      if (!mounted) return;
+      final overview = results[0] as Map<String, dynamic>;
+      final plansData = results[1] as Map<String, dynamic>;
+      final txList = results[2] as List<Map<String, dynamic>>;
+
+      setState(() {
+        _config = overview['config'] is Map
+            ? Map<String, dynamic>.from(overview['config'] as Map)
+            : <String, dynamic>{};
+        _vtugateLiveRoutingActive = overview['vtugateLiveRoutingActive'] == true;
+        _providers = _mapList(overview['providers']);
+        _alerts = _mapList(overview['alerts']);
+        _auditLogs = _mapList(overview['auditLogs']);
+        _rateLimit = overview['rateLimit'] is Map
+            ? Map<String, dynamic>.from(overview['rateLimit'] as Map)
+            : <String, dynamic>{};
+        _plans = _mapList(plansData['plans']);
+        _planSummary = plansData['summary'] is Map
+            ? Map<String, dynamic>.from(plansData['summary'] as Map)
+            : <String, dynamic>{};
+        _transactions = txList;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  List<Map<String, dynamic>> _mapList(dynamic raw) {
+    if (raw is List) {
+      return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    }
+    return <Map<String, dynamic>>[];
+  }
+
+  String _fmtNgn(dynamic raw) {
+    if (raw == null) return '—';
+    final n = raw is num ? raw.toDouble() : double.tryParse(raw.toString());
+    if (n == null) return '—';
+    final neg = n < 0;
+    final abs = n.abs();
+    final parts = abs.toStringAsFixed(2).split('.');
+    final whole = parts[0].replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]},',
+    );
+    final formatted = parts[1] == '00' ? '₦$whole' : '₦$whole.${parts[1]}';
+    return neg ? '-$formatted' : formatted;
+  }
+
+  void _snack(String msg, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: error ? const Color(0xFFDC2626) : _forest,
+      ),
+    );
+  }
+
+  Future<void> _patchConfig(Map<String, dynamic> patch, String successMsg) async {
+    setState(() => _busy = true);
+    try {
+      await _api.updateConfig(patch);
+      _snack(successMsg);
+      await _loadAll();
+    } catch (e) {
+      _snack(e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _runTestConnection(String provider, {String? mode}) async {
+    setState(() => _busy = true);
+    try {
+      final res = await _api.testConnection(provider: provider, mode: mode);
+      final data = res['data'] is Map
+          ? Map<String, dynamic>.from(res['data'] as Map)
+          : <String, dynamic>{};
+      final ok = data['connected'] == true;
+      _snack(
+        ok
+            ? '$provider connected (${data['mode'] ?? 'LIVE'}). Balance: ${_fmtNgn(data['balance'])}'
+            : '$provider connection failed: ${data['error'] ?? 'Unknown error'}',
+        error: !ok,
+      );
+      await _loadAll();
+    } catch (e) {
+      _snack(e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _runSyncNow() async {
+    setState(() => _busy = true);
+    try {
+      final res = await _api.syncPlans(mode: _config['vtugateMode']?.toString());
+      _snack(res['message']?.toString() ?? 'VTUGATE data plans synchronized.');
+      await _loadAll();
+    } catch (e) {
+      _snack(e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _runRequery(String txId) async {
+    setState(() => _busy = true);
+    try {
+      final res = await _api.requeryTransaction(txId, requery: true);
+      _snack(res['message']?.toString() ?? 'Transaction requery completed.');
+      await _loadAll();
+    } catch (e) {
+      _snack(e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      appBar: AppBar(
+        backgroundColor: _forest,
+        foregroundColor: Colors.white,
+        title: const Text(
+          'Data Providers',
+          style: TextStyle(fontWeight: FontWeight.w800),
+        ),
+        actions: [
+          TextButton.icon(
+            key: const Key('data_providers_sync_now_btn'),
+            style: TextButton.styleFrom(foregroundColor: const Color(0xFFA7F3D0)),
+            onPressed: _busy ? null : _runSyncNow,
+            icon: const Icon(Icons.sync_rounded, size: 18),
+            label: const Text('Sync Now', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+          IconButton(
+            tooltip: 'Refresh',
+            onPressed: _loading ? null : _loadAll,
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+        bottom: TabBar(
+          controller: _tabs,
+          isScrollable: true,
+          indicatorColor: const Color(0xFF4ADE80),
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white70,
+          tabs: const <Tab>[
+            Tab(text: 'Providers & Routing'),
+            Tab(text: 'Plans & Pricing'),
+            Tab(text: 'Transactions & Requery'),
+            Tab(text: 'Audit Logs'),
+          ],
+        ),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator(color: _emerald))
+          : _error != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.error_outline, color: Colors.red, size: 42),
+                        const SizedBox(height: 12),
+                        Text(_error!, textAlign: TextAlign.center),
+                        const SizedBox(height: 16),
+                        ElevatedButton(onPressed: _loadAll, child: const Text('Retry')),
+                      ],
+                    ),
+                  ),
+                )
+              : TabBarView(
+                  controller: _tabs,
+                  children: <Widget>[
+                    _buildProvidersTab(),
+                    _buildPlansTab(),
+                    _buildTransactionsTab(),
+                    _buildAuditTab(),
+                  ],
+                ),
+    );
+  }
+
+  Widget _buildProvidersTab() {
+    final autoFailover = _config['autoFailoverEnabled'] == true;
+    final vtugateMode = (_config['vtugateMode']?.toString() ?? 'SANDBOX').toUpperCase();
+    final primaryProvider = (_config['primaryProvider']?.toString() ?? 'TELECOM_ABODE').toUpperCase();
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Live routing safety banner
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: _vtugateLiveRoutingActive
+                  ? const Color(0xFFECFDF5)
+                  : const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: _vtugateLiveRoutingActive
+                    ? const Color(0xFF86EFAC)
+                    : const Color(0xFFFDE68A),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  _vtugateLiveRoutingActive
+                      ? Icons.verified_user_rounded
+                      : Icons.shield_outlined,
+                  color: _vtugateLiveRoutingActive ? _emerald : const Color(0xFFD97706),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _vtugateLiveRoutingActive
+                        ? 'VTUGATE Live Customer Routing is ACTIVE (Primary: $primaryProvider, Auto-Failover: ${autoFailover ? "ON" : "OFF"}).'
+                        : 'VTUGATE Live Customer Routing is DISABLED (Default Safe Mode). Telecom Abode handles all customer Data purchases.',
+                    style: const TextStyle(
+                      color: _ink,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_alerts.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            ..._alerts.map(
+              (a) => Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFFECACA)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.warning_amber_rounded, color: Color(0xFFDC2626)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        a['message']?.toString() ?? 'Low provider balance alert',
+                        style: const TextStyle(
+                          color: Color(0xFF991B1B),
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          // Routing controls card
+          Card(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Routing & Environment Controls',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: _ink),
+                  ),
+                  const SizedBox(height: 12),
+                  SwitchListTile(
+                    key: const Key('data_providers_auto_failover_switch'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'Automatic Failover (Telecom Abode → VTUGATE)',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: const Text(
+                      'Routes to VTUGATE only when Abode is unavailable/disabled/low-balance pre-submit or confirms a definitive non-reversible failure.',
+                    ),
+                    value: autoFailover,
+                    onChanged: _busy
+                        ? null
+                        : (v) => _patchConfig(
+                              <String, dynamic>{'autoFailoverEnabled': v},
+                              'Automatic failover ${v ? "enabled" : "disabled"}.',
+                            ),
+                  ),
+                  const Divider(),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text('VTUGATE Mode:', style: TextStyle(fontWeight: FontWeight.w700)),
+                      ChoiceChip(
+                        key: const Key('vtugate_mode_sandbox_chip'),
+                        label: const Text('SANDBOX'),
+                        selected: vtugateMode == 'SANDBOX',
+                        onSelected: _busy
+                            ? null
+                            : (_) => _patchConfig(
+                                  <String, dynamic>{'vtugateMode': 'SANDBOX'},
+                                  'VTUGATE switched to SANDBOX mode.',
+                                ),
+                      ),
+                      ChoiceChip(
+                        key: const Key('vtugate_mode_live_chip'),
+                        label: const Text('LIVE'),
+                        selected: vtugateMode == 'LIVE',
+                        onSelected: _busy
+                            ? null
+                            : (_) => _patchConfig(
+                                  <String, dynamic>{'vtugateMode': 'LIVE'},
+                                  'VTUGATE switched to LIVE mode.',
+                                ),
+                      ),
+                      Text(
+                        'Rate Limit Window: ${_rateLimit['usedInWindow'] ?? 0}/${_rateLimit['maxPerMinute'] ?? 55} req/min',
+                        style: const TextStyle(color: _muted, fontSize: 12, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          // Provider Cards
+          ..._providers.map(_buildProviderCard),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildProviderCard(Map<String, dynamic> p) {
+    final code = p['provider']?.toString() ?? '';
+    final name = p['displayName']?.toString() ?? code;
+    final role = p['role']?.toString() ?? 'BACKUP';
+    final enabled = p['enabled'] == true;
+    final connected = p['connected'] == true;
+    final mode = p['mode']?.toString() ?? 'LIVE';
+    final metrics = p['metrics'] is Map
+        ? Map<String, dynamic>.from(p['metrics'] as Map)
+        : <String, dynamic>{};
+
+    return Card(
+      key: Key('provider_card_$code'),
+      margin: const EdgeInsets.only(bottom: 14),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _ink),
+                      ),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          _pill(role, role == 'PRIMARY' ? _forest : const Color(0xFF2563EB)),
+                          _pill(connected ? 'CONNECTED' : 'DISCONNECTED',
+                              connected ? _emerald : const Color(0xFFDC2626)),
+                          _pill(mode, mode == 'LIVE' ? const Color(0xFF0F766E) : const Color(0xFFD97706)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  key: Key('provider_enable_switch_$code'),
+                  value: enabled,
+                  onChanged: _busy
+                      ? null
+                      : (v) => _patchConfig(
+                            code == 'TELECOM_ABODE'
+                                ? <String, dynamic>{'telecomAbodeEnabled': v}
+                                : <String, dynamic>{'vtugateEnabled': v},
+                            '$name ${v ? "enabled" : "disabled"}.',
+                          ),
+                ),
+              ],
+            ),
+            const Divider(height: 20),
+            Wrap(
+              spacing: 16,
+              runSpacing: 10,
+              children: [
+                _metricTile('Wallet Balance', _fmtNgn(p['walletBalance'])),
+                _metricTile('Success Rate (30d)',
+                    metrics['successRate'] != null ? '${metrics['successRate']}%' : '—'),
+                _metricTile('Avg Latency',
+                    metrics['avgProcessingTimeMs'] != null ? '${metrics['avgProcessingTimeMs']} ms' : '—'),
+                if (code == 'VTUGATE') ...[
+                  _metricTile('Available Plans', '${p['availablePlansCount'] ?? 0}'),
+                  _metricTile('Unavailable Plans', '${p['unavailablePlansCount'] ?? 0}'),
+                  _metricTile('Last Sync', p['lastSyncedAt']?.toString() ?? 'Never'),
+                  _metricTile('KYC Status', p['kycStatus']?.toString() ?? '—'),
+                ],
+              ],
+            ),
+            if (p['connectionError'] != null && p['connectionError'].toString().isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                'Status note: ${p['connectionError']}',
+                style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12),
+              ),
+            ],
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  key: Key('test_connection_btn_$code'),
+                  onPressed: _busy ? null : () => _runTestConnection(code, mode: mode),
+                  icon: const Icon(Icons.network_check_rounded, size: 16),
+                  label: const Text('Test Connection'),
+                ),
+                if (code == 'VTUGATE')
+                  ElevatedButton.icon(
+                    key: const Key('vtugate_card_sync_btn'),
+                    style: ElevatedButton.styleFrom(backgroundColor: _emerald, foregroundColor: Colors.white),
+                    onPressed: _busy ? null : _runSyncNow,
+                    icon: const Icon(Icons.sync_rounded, size: 16),
+                    label: const Text('Sync Plans'),
+                  ),
+                if (role != 'PRIMARY')
+                  OutlinedButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _patchConfig(
+                              <String, dynamic>{
+                                'primaryProvider': code,
+                                'backupProvider': code == 'VTUGATE' ? 'TELECOM_ABODE' : 'VTUGATE',
+                              },
+                              '$name set as Primary provider.',
+                            ),
+                    child: const Text('Set as Primary'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPlansTab() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: ['ALL', 'MTN', 'AIRTEL', 'GLO', '9MOBILE']
+                      .map(
+                        (net) => ChoiceChip(
+                          label: Text(net),
+                          selected: _selectedNetwork == net,
+                          onSelected: (_) {
+                            setState(() => _selectedNetwork = net);
+                            _loadAll();
+                          },
+                        ),
+                      )
+                      .toList(),
+                ),
+              ),
+              Text(
+                'Matched: ${_planSummary['matchedCount'] ?? 0}/${_planSummary['abodePlansCount'] ?? _plans.length}',
+                style: const TextStyle(fontWeight: FontWeight.w700, color: _forest, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: _plans.isEmpty
+              ? const Center(child: Text('No data plans available. Click Sync Now to import VTUGATE plans.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  itemCount: _plans.length,
+                  itemBuilder: (_, idx) {
+                    final plan = _plans[idx];
+                    final matched = plan['vtugateMatched'] == true;
+                    final vPlan = plan['vtugatePlan'] is Map
+                        ? Map<String, dynamic>.from(plan['vtugatePlan'] as Map)
+                        : null;
+                    final override = plan['providerOverride']?.toString() ?? 'AUTO';
+                    final planCode = plan['planCode']?.toString() ?? '';
+
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${plan['network']} • ${plan['name']}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14,
+                                      color: _ink,
+                                    ),
+                                  ),
+                                ),
+                                DropdownButton<String>(
+                                  value: ['AUTO', 'TELECOM_ABODE', 'VTUGATE'].contains(override)
+                                      ? override
+                                      : 'AUTO',
+                                  underline: const SizedBox.shrink(),
+                                  items: const <DropdownMenuItem<String>>[
+                                    DropdownMenuItem(value: 'AUTO', child: Text('Route: Auto')),
+                                    DropdownMenuItem(value: 'TELECOM_ABODE', child: Text('Force Abode')),
+                                    DropdownMenuItem(value: 'VTUGATE', child: Text('Force VTUGATE')),
+                                  ],
+                                  onChanged: _busy
+                                      ? null
+                                      : (val) {
+                                          if (val == null) return;
+                                          _patchConfig(
+                                            <String, dynamic>{
+                                              'planOverride': <String, dynamic>{
+                                                'planCode': planCode,
+                                                'provider': val,
+                                              },
+                                            },
+                                            'Updated plan route override to $val.',
+                                          );
+                                        },
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 14,
+                              runSpacing: 6,
+                              children: [
+                                _metricTile('Customer Price', _fmtNgn(plan['customerSellingPrice'])),
+                                _metricTile('Merchant Price', _fmtNgn(plan['merchantSellingPrice'])),
+                                _metricTile('Abode Cost', _fmtNgn(plan['abodeCostPrice'])),
+                                _metricTile('Abode Profit', _fmtNgn(plan['abodeProfit'])),
+                                _metricTile('VTUGATE Cost', matched ? _fmtNgn(vPlan?['costPrice']) : 'Unmatched'),
+                                _metricTile('VTUGATE Profit', matched ? _fmtNgn(plan['vtugateProfit']) : '—'),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTransactionsTab() {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Wrap(
+            spacing: 6,
+            children: ['ALL', 'TELECOM_ABODE', 'VTUGATE']
+                .map(
+                  (prov) => ChoiceChip(
+                    label: Text(prov),
+                    selected: _selectedTxProvider == prov,
+                    onSelected: (_) {
+                      setState(() => _selectedTxProvider = prov);
+                      _loadAll();
+                    },
+                  ),
+                )
+                .toList(),
+          ),
+        ),
+        Expanded(
+          child: _transactions.isEmpty
+              ? const Center(child: Text('No recent Data transactions found.'))
+              : ListView.builder(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  itemCount: _transactions.length,
+                  itemBuilder: (_, idx) {
+                    final tx = _transactions[idx];
+                    final provider = tx['provider']?.toString() ?? '';
+                    final status = tx['status']?.toString() ?? '';
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      child: ListTile(
+                        title: Text(
+                          '${tx['reference']} • $provider',
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                        ),
+                        subtitle: Text(
+                          'Status: $status | Sell: ${_fmtNgn(tx['customerSellingPrice'])} | Cost: ${_fmtNgn(tx['providerCost'])} | Profit: ${_fmtNgn(tx['realizedProfit'])}\nRef: ${tx['providerReference'] ?? '—'} | ClientRef: ${tx['clientReference'] ?? '—'}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        isThreeLine: true,
+                        trailing: provider == 'VTUGATE'
+                            ? OutlinedButton(
+                                key: Key('requery_tx_btn_${tx['id']}'),
+                                onPressed: _busy ? null : () => _runRequery(tx['id'].toString()),
+                                child: const Text('Requery'),
+                              )
+                            : null,
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAuditTab() {
+    if (_auditLogs.isEmpty) {
+      return const Center(child: Text('No Data Provider audit events recorded yet.'));
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.all(16),
+      itemCount: _auditLogs.length,
+      itemBuilder: (_, idx) {
+        final log = _auditLogs[idx];
+        return Card(
+          margin: const EdgeInsets.only(bottom: 8),
+          child: ListTile(
+            leading: const Icon(Icons.history_rounded, color: _forest),
+            title: Text(
+              log['action']?.toString() ?? 'ACTION',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+            subtitle: Text(
+              '${log['adminEmail'] ?? log['adminRole'] ?? 'Head Office'} • ${log['createdAt'] ?? ''}',
+              style: const TextStyle(fontSize: 11),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _pill(String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 11),
+      ),
+    );
+  }
+
+  Widget _metricTile(String label, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label, style: const TextStyle(color: _muted, fontSize: 11, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 2),
+        Text(value, style: const TextStyle(color: _ink, fontSize: 13, fontWeight: FontWeight.w800)),
+      ],
+    );
+  }
+}

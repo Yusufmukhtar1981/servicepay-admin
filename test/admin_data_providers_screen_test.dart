@@ -28,6 +28,9 @@ void main() {
     bool syncCalled = false;
     bool testConnCalled = false;
     bool refreshBalanceCalled = false;
+    bool refundCalled = false;
+    bool markSuccessCalled = false;
+    bool requeryCalled = false;
 
     final mockClient = MockClient((req) async {
       final path = req.url.path;
@@ -133,9 +136,51 @@ void main() {
       }
       if (path.endsWith('/admin/data-providers/transactions')) {
         return http.Response(
-          jsonEncode(<String, dynamic>{'success': true, 'data': <String, dynamic>{'items': <dynamic>[]}}),
+          jsonEncode(<String, dynamic>{
+            'success': true,
+            'data': <String, dynamic>{
+              'items': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'id': 'tx_vtu_pending_1',
+                  'reference': 'DATA-VTU-001',
+                  'provider': 'VTUGATE',
+                  'status': 'PENDING',
+                  'customerSellingPrice': 550,
+                  'providerCost': 487,
+                  'realizedProfit': 63,
+                  'providerReference': '105001',
+                  'clientReference': 'spvtu_001',
+                  'reconciliationHold': false,
+                  'manualReviewRequired': false,
+                },
+                <String, dynamic>{
+                  'id': 'tx_vtu_success_2',
+                  'reference': 'DATA-VTU-002',
+                  'provider': 'VTUGATE',
+                  'status': 'SUCCESS',
+                  'customerSellingPrice': 550,
+                  'providerCost': 487,
+                  'realizedProfit': 63,
+                  'providerReference': '105002',
+                  'clientReference': 'spvtu_002',
+                },
+              ],
+            },
+          }),
           200,
         );
+      }
+      if (path.contains('/admin/data-providers/transactions/') && path.endsWith('/requery')) {
+        requeryCalled = true;
+        return http.Response(jsonEncode(<String, dynamic>{'success': true, 'message': 'VTUGATE requery completed.'}), 200);
+      }
+      if (path.contains('/admin/data-providers/transactions/') && path.endsWith('/refund')) {
+        refundCalled = true;
+        return http.Response(jsonEncode(<String, dynamic>{'success': true, 'message': 'Customer wallet refunded successfully.'}), 200);
+      }
+      if (path.contains('/admin/data-providers/transactions/') && path.endsWith('/mark-successful')) {
+        markSuccessCalled = true;
+        return http.Response(jsonEncode(<String, dynamic>{'success': true, 'message': 'Transaction marked as successful.'}), 200);
       }
       if (path.endsWith('/admin/data-providers/sync')) {
         syncCalled = true;
@@ -196,5 +241,45 @@ void main() {
     expect(find.byKey(const Key('reset_all_routing_btn')), findsOneWidget);
     expect(find.text('VTUGATE cheaper by ₦18'), findsOneWidget);
     expect(find.text('Active: VTUGATE'), findsOneWidget);
+
+    // Switch to Transactions & Requery tab and verify Requery, Refund to Wallet & Mark as Successful
+    await tester.tap(find.text('Transactions & Requery'));
+    await tester.pumpAndSettle();
+
+    // Pending VTUGATE transaction shows all 3 actions; confirmed SUCCESS hides Refund & Mark Successful
+    expect(find.byKey(const Key('requery_tx_btn_tx_vtu_pending_1')), findsOneWidget);
+    expect(find.byKey(const Key('refund_tx_btn_tx_vtu_pending_1')), findsOneWidget);
+    expect(find.byKey(const Key('mark_success_tx_btn_tx_vtu_pending_1')), findsOneWidget);
+    expect(find.byKey(const Key('refund_tx_btn_tx_vtu_success_2')), findsNothing);
+    expect(find.byKey(const Key('mark_success_tx_btn_tx_vtu_success_2')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('requery_tx_btn_tx_vtu_pending_1')));
+    await tester.pumpAndSettle();
+    expect(requeryCalled, isTrue);
+
+    await tester.tap(find.byKey(const Key('refund_tx_btn_tx_vtu_pending_1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('dp_refund_reason_field')),
+      'Confirmed VTUGATE data failure after requery.',
+    );
+    await tester.tap(find.byKey(const Key('dp_refund_confirm_checkbox')));
+    await tester.tap(find.byKey(const Key('dp_refund_risk_checkbox')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dp_refund_submit_btn')));
+    await tester.pumpAndSettle();
+    expect(refundCalled, isTrue);
+
+    await tester.tap(find.byKey(const Key('mark_success_tx_btn_tx_vtu_pending_1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('dp_mark_success_reason_field')),
+      'Confirmed delivered on VTUGATE portal.',
+    );
+    await tester.tap(find.byKey(const Key('dp_mark_success_confirm_checkbox')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dp_mark_success_submit_btn')));
+    await tester.pumpAndSettle();
+    expect(markSuccessCalled, isTrue);
   });
 }

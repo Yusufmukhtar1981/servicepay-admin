@@ -18,8 +18,15 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
     with SingleTickerProviderStateMixin {
   static const Color _forest = Color(0xFF0F3D2E);
   static const Color _emerald = Color(0xFF16A34A);
+  static const Color _danger = Color(0xFFDC2626);
+  static const Color _warn = Color(0xFFD97706);
   static const Color _ink = Color(0xFF0F172A);
   static const Color _muted = Color(0xFF475569);
+
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
 
   late final AdminDataProvidersApi _api = widget.api ?? AdminDataProvidersApi();
   late final TabController _tabs = TabController(length: 4, vsync: this);
@@ -1085,6 +1092,269 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
     );
   }
 
+  String _generateIdempotencyKey(String prefix, String txId) {
+    final cleanId = txId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '');
+    final ts = DateTime.now().microsecondsSinceEpoch;
+    final raw = '${prefix}_${cleanId}_$ts';
+    return raw.length > 64 ? raw.substring(0, 64) : raw;
+  }
+
+  Future<void> _openRefundDialog(Map<String, dynamic> tx) async {
+    final txId = tx['id']?.toString() ?? '';
+    final ref = tx['reference']?.toString() ?? '';
+    final provider = tx['provider']?.toString() ?? '';
+    final amountText = _fmtNgn(tx['customerSellingPrice']);
+    String reasonText = '';
+    final idempotencyKey = _generateIdempotencyKey('dp_refund', txId);
+    bool confirmed = false;
+    bool riskAck = false;
+    String errorText = '';
+    bool submitting = false;
+
+    final didRefund = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Refund to Customer Wallet'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Transaction: $ref ($provider)\nAmount: $amountText',
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFFF7ED),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFFED7AA)),
+                  ),
+                  child: Text(
+                    provider == 'VTUGATE'
+                        ? 'VTUGATE will be requeried before refund settlement. If VTUGATE still reports pending or uncertain, the refund will be held for reconciliation and manual review instead of releasing funds.'
+                        : 'Confirm provider outcome before refunding. Duplicate refunds and refunds on confirmed successful transactions are blocked.',
+                    style: const TextStyle(fontSize: 12, color: Color(0xFF9A3412)),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('dp_refund_reason_field'),
+                  onChanged: (v) => reasonText = v,
+                  minLines: 2,
+                  maxLines: 4,
+                  maxLength: 500,
+                  enabled: !submitting,
+                  decoration: const InputDecoration(
+                    labelText: 'Refund Reason (10–500 chars)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('dp_refund_confirm_checkbox'),
+                  value: confirmed,
+                  onChanged: submitting ? null : (v) => setDialogState(() => confirmed = v == true),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text(
+                    'I confirm this manual refund to the customer wallet is authorized.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('dp_refund_risk_checkbox'),
+                  value: riskAck,
+                  onChanged: submitting ? null : (v) => setDialogState(() => riskAck = v == true),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text(
+                    'I acknowledge the financial risk if the provider later delivers the bundle.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+                if (errorText.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(errorText, style: const TextStyle(color: _danger, fontSize: 12)),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              key: const Key('dp_refund_submit_btn'),
+              style: ElevatedButton.styleFrom(backgroundColor: _danger, foregroundColor: Colors.white),
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final reason = reasonText.trim();
+                      if (reason.length < 10 || !confirmed || !riskAck) {
+                        setDialogState(() {
+                          errorText = 'Enter a 10+ character reason and check both confirmations.';
+                        });
+                        return;
+                      }
+                      setDialogState(() {
+                        submitting = true;
+                        errorText = '';
+                      });
+                      try {
+                        await _api.refundTransaction(
+                          txId,
+                          reason: reason,
+                          idempotencyKey: idempotencyKey,
+                          confirmation: true,
+                          providerRiskAcknowledged: true,
+                        );
+                        if (ctx.mounted) Navigator.of(ctx).pop(true);
+                      } catch (e) {
+                        setDialogState(() {
+                          submitting = false;
+                          errorText = e.toString().replaceFirst('Exception: ', '');
+                        });
+                      }
+                    },
+              child: Text(submitting ? 'Processing...' : 'Refund to Wallet'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (didRefund == true) {
+      _toast('Refund completed and customer wallet credited.');
+      await _loadAll();
+    } else {
+      await _loadAll();
+    }
+  }
+
+  Future<void> _openMarkSuccessfulDialog(Map<String, dynamic> tx) async {
+    final txId = tx['id']?.toString() ?? '';
+    final ref = tx['reference']?.toString() ?? '';
+    final provider = tx['provider']?.toString() ?? '';
+    String reasonText = '';
+    String evidenceText = '';
+    final idempotencyKey = _generateIdempotencyKey('dp_success', txId);
+    bool deliveryConfirmed = false;
+    String errorText = '';
+    bool submitting = false;
+
+    final didMark = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Mark Transaction as Successful'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Transaction: $ref ($provider)',
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('dp_mark_success_reason_field'),
+                  onChanged: (v) => reasonText = v,
+                  minLines: 2,
+                  maxLines: 3,
+                  maxLength: 500,
+                  enabled: !submitting,
+                  decoration: const InputDecoration(
+                    labelText: 'Admin Note (5–500 chars)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const Key('dp_mark_success_evidence_field'),
+                  onChanged: (v) => evidenceText = v,
+                  enabled: !submitting,
+                  decoration: const InputDecoration(
+                    labelText: 'Provider Evidence Ref (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                CheckboxListTile(
+                  key: const Key('dp_mark_success_confirm_checkbox'),
+                  value: deliveryConfirmed,
+                  onChanged: submitting ? null : (v) => setDialogState(() => deliveryConfirmed = v == true),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text(
+                    'I confirm the provider actually delivered this Data bundle.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                ),
+                if (errorText.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(errorText, style: const TextStyle(color: _danger, fontSize: 12)),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              key: const Key('dp_mark_success_submit_btn'),
+              style: ElevatedButton.styleFrom(backgroundColor: _forest, foregroundColor: Colors.white),
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final reason = reasonText.trim();
+                      if (reason.length < 5 || !deliveryConfirmed) {
+                        setDialogState(() {
+                          errorText = 'Enter a 5+ character note and confirm actual provider delivery.';
+                        });
+                        return;
+                      }
+                      setDialogState(() {
+                        submitting = true;
+                        errorText = '';
+                      });
+                      try {
+                        await _api.markTransactionSuccessful(
+                          txId,
+                          reason: reason,
+                          evidenceReference: evidenceText.trim(),
+                          idempotencyKey: idempotencyKey,
+                          confirmation: true,
+                          deliveryConfirmed: true,
+                        );
+                        if (ctx.mounted) Navigator.of(ctx).pop(true);
+                      } catch (e) {
+                        setDialogState(() {
+                          submitting = false;
+                          errorText = e.toString().replaceFirst('Exception: ', '');
+                        });
+                      }
+                    },
+              child: Text(submitting ? 'Saving...' : 'Mark as Successful'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (didMark == true) {
+      _toast('Transaction marked as successful.');
+      await _loadAll();
+    }
+  }
+
   Widget _buildTransactionsTab() {
     return Column(
       children: [
@@ -1114,28 +1384,86 @@ class _AdminDataProvidersScreenState extends State<AdminDataProvidersScreen>
                   itemCount: _transactions.length,
                   itemBuilder: (_, idx) {
                     final tx = _transactions[idx];
+                    final txId = tx['id']?.toString() ?? '';
                     final provider = tx['provider']?.toString() ?? '';
-                    final status = tx['status']?.toString() ?? '';
+                    final status = (tx['status']?.toString() ?? '').toUpperCase();
+                    final isPending = status == 'PENDING';
+                    final isSupportedProvider = provider == 'VTUGATE' || provider == 'TELECOM_ABODE';
+                    final held = tx['reconciliationHold'] == true || tx['manualReviewRequired'] == true;
+                    final lateSuccess = tx['vtugateLateSuccess'] == true;
                     return Card(
                       margin: const EdgeInsets.only(bottom: 10),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                      child: ListTile(
-                        title: Text(
-                          '${tx['reference']} • $provider',
-                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '${tx['reference']} • $provider',
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                                ),
+                                _pill(
+                                  status,
+                                  status == 'SUCCESS' || status == 'SUCCESSFUL'
+                                      ? _emerald
+                                      : status == 'REFUNDED' || status == 'FAILED'
+                                          ? _danger
+                                          : _warn,
+                                ),
+                                if (held) _pill('MANUAL REVIEW', _warn),
+                                if (lateSuccess) _pill('LATE SUCCESS CONFLICT', _danger),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Sell: ${_fmtNgn(tx['customerSellingPrice'])} | Cost: ${_fmtNgn(tx['providerCost'])} | Profit: ${_fmtNgn(tx['realizedProfit'])}\nRef: ${tx['providerReference'] ?? '—'} | ClientRef: ${tx['clientReference'] ?? '—'}',
+                              style: const TextStyle(fontSize: 11, color: _muted),
+                            ),
+                            if (isSupportedProvider && (isPending || provider == 'VTUGATE')) ...[
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  OutlinedButton.icon(
+                                    key: Key('requery_tx_btn_$txId'),
+                                    onPressed: _busy ? null : () => _runRequery(txId),
+                                    icon: const Icon(Icons.sync_rounded, size: 15),
+                                    label: const Text('Requery Transaction'),
+                                  ),
+                                  if (isPending)
+                                    ElevatedButton.icon(
+                                      key: Key('refund_tx_btn_$txId'),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: _danger,
+                                        foregroundColor: Colors.white,
+                                      ),
+                                      onPressed: _busy ? null : () => _openRefundDialog(tx),
+                                      icon: const Icon(Icons.currency_exchange_rounded, size: 15),
+                                      label: const Text('Refund to Wallet'),
+                                    ),
+                                  if (isPending)
+                                    ElevatedButton.icon(
+                                      key: Key('mark_success_tx_btn_$txId'),
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: _forest,
+                                        foregroundColor: Colors.white,
+                                      ),
+                                      onPressed: _busy ? null : () => _openMarkSuccessfulDialog(tx),
+                                      icon: const Icon(Icons.check_circle_outline_rounded, size: 15),
+                                      label: const Text('Mark as Successful'),
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ],
                         ),
-                        subtitle: Text(
-                          'Status: $status | Sell: ${_fmtNgn(tx['customerSellingPrice'])} | Cost: ${_fmtNgn(tx['providerCost'])} | Profit: ${_fmtNgn(tx['realizedProfit'])}\nRef: ${tx['providerReference'] ?? '—'} | ClientRef: ${tx['clientReference'] ?? '—'}',
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        isThreeLine: true,
-                        trailing: provider == 'VTUGATE'
-                            ? OutlinedButton(
-                                key: Key('requery_tx_btn_${tx['id']}'),
-                                onPressed: _busy ? null : () => _runRequery(tx['id'].toString()),
-                                child: const Text('Requery'),
-                              )
-                            : null,
                       ),
                     );
                   },

@@ -633,6 +633,7 @@ class _PendingResolutionScreenState extends State<PendingResolutionScreen> {
                       const <String>[
                         '',
                         'TELECOM_ABODE',
+                        'VTUGATE',
                         'CLUBKONNECT',
                         'NELLOBYTES',
                         'LEGACY'
@@ -644,6 +645,7 @@ class _PendingResolutionScreenState extends State<PendingResolutionScreen> {
                       labels: const <String, String>{
                         '': 'All providers',
                         'TELECOM_ABODE': 'Telecom Abode',
+                        'VTUGATE': 'VTUGATE',
                         'CLUBKONNECT': 'ClubKonnect',
                         'NELLOBYTES': 'Nellobytes',
                         'LEGACY': 'Legacy',

@@ -172,4 +172,54 @@ class AdminDataProvidersApi {
         .timeout(const Duration(seconds: 30));
     return _decode(res);
   }
+
+  Future<Map<String, dynamic>> refundTransaction(
+    String id, {
+    required String reason,
+    required String idempotencyKey,
+    bool confirmation = true,
+    bool providerRiskAcknowledged = true,
+  }) async {
+    final headers = await _headers();
+    headers['X-Idempotency-Key'] = idempotencyKey;
+    final res = await _client
+        .post(
+          Uri.parse('$_baseUrl/admin/data-providers/transactions/${Uri.encodeComponent(id)}/refund'),
+          headers: headers,
+          body: jsonEncode(<String, dynamic>{
+            'reason': reason,
+            'confirmation': confirmation,
+            'providerRiskAcknowledged': providerRiskAcknowledged,
+            'idempotencyKey': idempotencyKey,
+          }),
+        )
+        .timeout(const Duration(seconds: 35));
+    return _decode(res);
+  }
+
+  Future<Map<String, dynamic>> markTransactionSuccessful(
+    String id, {
+    required String reason,
+    required String idempotencyKey,
+    String evidenceReference = '',
+    bool confirmation = true,
+    bool deliveryConfirmed = true,
+  }) async {
+    final headers = await _headers();
+    headers['X-Idempotency-Key'] = idempotencyKey;
+    final res = await _client
+        .post(
+          Uri.parse('$_baseUrl/admin/data-providers/transactions/${Uri.encodeComponent(id)}/mark-successful'),
+          headers: headers,
+          body: jsonEncode(<String, dynamic>{
+            'reason': reason,
+            'evidenceReference': evidenceReference,
+            'confirmation': confirmation,
+            'deliveryConfirmed': deliveryConfirmed,
+            'idempotencyKey': idempotencyKey,
+          }),
+        )
+        .timeout(const Duration(seconds: 30));
+    return _decode(res);
+  }
 }

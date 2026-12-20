@@ -85,10 +85,12 @@ class AdminDeliveryCenterApi {
     String period = 'monthly',
     String? startDate,
     String? endDate,
+    String? officeId,
   }) async {
     final Map<String, String> q = <String, String>{'period': period};
     if (startDate != null && startDate.isNotEmpty) q['startDate'] = startDate;
     if (endDate != null && endDate.isNotEmpty) q['endDate'] = endDate;
+    if (officeId != null && officeId.isNotEmpty) q['officeId'] = officeId;
     final http.Response res = await _client
         .get(_uri('/dashboard', q), headers: await _headers())
         .timeout(requestTimeout);
@@ -112,6 +114,7 @@ class AdminDeliveryCenterApi {
     String paymentStatus = 'ALL',
     String search = '',
     String period = 'monthly',
+    String? officeId,
   }) async {
     final Map<String, String> q = <String, String>{
       'status': status,
@@ -121,6 +124,7 @@ class AdminDeliveryCenterApi {
       'period': period,
     };
     if (search.trim().isNotEmpty) q['search'] = search.trim();
+    if (officeId != null && officeId.isNotEmpty) q['officeId'] = officeId;
     final http.Response res = await _client
         .get(_uri('/orders', q), headers: await _headers())
         .timeout(requestTimeout);
@@ -337,5 +341,66 @@ class AdminDeliveryCenterApi {
     return data is List
         ? data.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList()
         : <Map<String, dynamic>>[];
+  }
+
+  Future<List<Map<String, dynamic>>> getOffices() async {
+    final http.Response res = await _client
+        .get(_uri('/offices'), headers: await _headers())
+        .timeout(requestTimeout);
+    final dynamic data = _decode(res);
+    return data is List
+        ? data.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList()
+        : <Map<String, dynamic>>[];
+  }
+
+  Future<Map<String, dynamic>> createOffice(Map<String, dynamic> payload) async {
+    final http.Response res = await _client
+        .post(_uri('/offices'), headers: await _headers(), body: jsonEncode(payload))
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<Map<String, dynamic>> updateOffice(String officeId, Map<String, dynamic> payload) async {
+    final http.Response res = await _client
+        .patch(_uri('/offices/$officeId'), headers: await _headers(), body: jsonEncode(payload))
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<Map<String, dynamic>> assignOfficeManager(
+    String officeId,
+    String managerId, {
+    String reason = '',
+  }) async {
+    final http.Response res = await _client
+        .post(
+          _uri('/offices/$officeId/assign-manager'),
+          headers: await _headers(),
+          body: jsonEncode(<String, dynamic>{'managerId': managerId, 'reason': reason}),
+        )
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<Map<String, dynamic>> transferManagerToOffice(
+    String managerId,
+    String targetOfficeId, {
+    String reason = '',
+  }) async {
+    final http.Response res = await _client
+        .post(
+          _uri('/managers/$managerId/transfer-office'),
+          headers: await _headers(),
+          body: jsonEncode(<String, dynamic>{'targetOfficeId': targetOfficeId, 'reason': reason}),
+        )
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<Map<String, dynamic>> getOfficeComparison({String period = 'monthly'}) async {
+    final http.Response res = await _client
+        .get(_uri('/offices/comparison', <String, String>{'period': period}), headers: await _headers())
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
   }
 }

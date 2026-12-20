@@ -31,6 +31,7 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
   String _orderStatus = 'ALL';
   String _orderSource = 'ALL';
   String _orderSearch = '';
+  String? _selectedOfficeId;
   bool _loading = true;
   String _error = '';
 
@@ -38,6 +39,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
   List<Map<String, dynamic>> _orders = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _riders = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _branches = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _offices = <Map<String, dynamic>>[];
+  Map<String, dynamic> _officeComparison = <String, dynamic>{};
   List<Map<String, dynamic>> _expenses = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _reconciliations = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _complaints = <Map<String, dynamic>>[];
@@ -46,7 +49,7 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
   Map<String, dynamic> _analytics = <String, dynamic>{};
   Map<String, dynamic> _pricing = <String, dynamic>{};
 
-  int get _tabCount => widget.isHeadOffice ? 7 : 6;
+  int get _tabCount => widget.isHeadOffice ? 8 : 6;
 
   @override
   void initState() {
@@ -89,12 +92,13 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
     }
     try {
       final List<dynamic> results = await Future.wait<dynamic>(<Future<dynamic>>[
-        _api.getDashboard(period: _period),
+        _api.getDashboard(period: _period, officeId: _selectedOfficeId),
         _api.getOrders(
           status: _orderStatus,
           source: _orderSource,
           search: _orderSearch,
           period: _period,
+          officeId: _selectedOfficeId,
         ),
         _api.getRiders(),
         _api.getBranches(),
@@ -104,7 +108,9 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
         _api.getComplaints(),
         _api.getPricingOverview(),
         _api.getAuditLogs(),
+        _api.getOffices(),
         if (widget.isHeadOffice) _api.getDeliveryManagers(),
+        if (widget.isHeadOffice) _api.getOfficeComparison(period: _period),
       ]);
       if (!mounted) return;
       final Map<String, dynamic> ordersPayload =
@@ -123,8 +129,12 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
         _complaints = List<Map<String, dynamic>>.from(results[7] as List);
         _pricing = Map<String, dynamic>.from(results[8] as Map);
         _auditLogs = List<Map<String, dynamic>>.from(results[9] as List);
-        if (widget.isHeadOffice && results.length > 10) {
-          _managers = List<Map<String, dynamic>>.from(results[10] as List);
+        _offices = List<Map<String, dynamic>>.from(results[10] as List);
+        if (widget.isHeadOffice && results.length > 11) {
+          _managers = List<Map<String, dynamic>>.from(results[11] as List);
+        }
+        if (widget.isHeadOffice && results.length > 12) {
+          _officeComparison = Map<String, dynamic>.from(results[12] as Map);
         }
       });
     } catch (e) {
@@ -634,6 +644,172 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
     );
   }
 
+  Widget _buildManagerAndOfficeIdentityCard() {
+    final Map<String, dynamic> mgr = Map<String, dynamic>.from(
+        _dashboard['managerProfile'] as Map? ?? const <String, dynamic>{});
+    final Map<String, dynamic>? office = _dashboard['assignedOffice'] is Map
+        ? Map<String, dynamic>.from(_dashboard['assignedOffice'] as Map)
+        : null;
+    final Map<String, dynamic> territory = Map<String, dynamic>.from(
+        _dashboard['territory'] as Map? ?? const <String, dynamic>{});
+    final String fullName = (mgr['fullName']?.toString().trim() ?? '');
+    final String managerId = (mgr['managerId']?.toString().trim() ?? '');
+    final String accountStatus = (mgr['status']?.toString().trim() ?? 'ACTIVE');
+    final String photoUrl = (mgr['profilePhotoUrl']?.toString().trim() ?? '');
+    final String initials = fullName.isNotEmpty
+        ? fullName
+            .split(RegExp(r'\s+'))
+            .where((s) => s.isNotEmpty)
+            .take(2)
+            .map((s) => s[0].toUpperCase())
+            .join()
+        : 'DM';
+
+    final Map<String, dynamic> geo = office != null && office['geoLocation'] is Map
+        ? Map<String, dynamic>.from(office['geoLocation'] as Map)
+        : <String, dynamic>{};
+    final String geoText = (geo['latitude'] != null && geo['longitude'] != null)
+        ? '${geo['latitude']}, ${geo['longitude']}${(geo['landmark']?.toString().isNotEmpty == true) ? ' (${geo['landmark']})' : ''}'
+        : ((geo['landmark']?.toString().isNotEmpty == true)
+            ? geo['landmark'].toString()
+            : 'Location coordinates not set');
+
+    final List<dynamic> tStates = (office?['territory'] is Map &&
+            (office!['territory'] as Map)['states'] is List)
+        ? (office['territory'] as Map)['states'] as List
+        : (territory['states'] as List? ?? const <dynamic>[]);
+    final List<dynamic> tLgas = (office?['territory'] is Map &&
+            (office!['territory'] as Map)['lgas'] is List)
+        ? (office['territory'] as Map)['lgas'] as List
+        : (territory['lgas'] as List? ?? const <dynamic>[]);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: <Color>[_brandDark, _brandGreen],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Wrap(
+        spacing: 20,
+        runSpacing: 14,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: <Widget>[
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              CircleAvatar(
+                radius: 30,
+                backgroundColor: Colors.white.withValues(alpha: 0.2),
+                backgroundImage: photoUrl.isNotEmpty ? NetworkImage(photoUrl) : null,
+                child: photoUrl.isEmpty
+                    ? Text(initials,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold))
+                    : null,
+              ),
+              const SizedBox(width: 14),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    fullName.isNotEmpty ? fullName : 'Authenticated Manager',
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 3),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        'Manager ID: $managerId',
+                        style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: accountStatus == 'ACTIVE'
+                              ? Colors.greenAccent.shade400
+                              : Colors.orangeAccent,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          accountStatus,
+                          style: const TextStyle(
+                              color: Color(0xFF073B2A),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+          if (office != null)
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.white24),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    'Office: ${office['name']} (${office['officeId'] ?? office['officeCode']})',
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Address: ${office['address']} — ${office['lga']}, ${office['state']}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                  ),
+                  Text(
+                    'Geo Location: $geoText  •  Contact: ${office['contactPhone']}',
+                    style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                  ),
+                  Text(
+                    'Operational Territory: ${tStates.isNotEmpty ? tStates.join(', ') : office['state']}${tLgas.isNotEmpty ? ' (LGAs: ${tLgas.join(', ')})' : ''}',
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                ],
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.white24),
+              ),
+              child: Text(
+                widget.isHeadOffice
+                    ? 'Head Office Consolidated View — All Delivery Offices (${_offices.length} configured)'
+                    : 'No Delivery Office assigned yet. Contact Head Office to assign your office.',
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildOverviewTab() {
     final Map<String, dynamic> kpis =
         Map<String, dynamic>.from(_dashboard['kpis'] as Map? ?? const <String, dynamic>{});
@@ -647,11 +823,29 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
+        _buildManagerAndOfficeIdentityCard(),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: <Widget>[
+            if (widget.isHeadOffice && _offices.isNotEmpty)
+              DropdownButton<String?>(
+                value: _selectedOfficeId,
+                hint: const Text('All Offices (Consolidated)'),
+                items: <DropdownMenuItem<String?>>[
+                  const DropdownMenuItem<String?>(
+                      value: null, child: Text('All Offices (Consolidated)')),
+                  ..._offices.map((o) => DropdownMenuItem<String?>(
+                        value: o['_id']?.toString(),
+                        child: Text('${o['name']} (${o['officeId'] ?? o['officeCode']})'),
+                      )),
+                ],
+                onChanged: (String? v) {
+                  setState(() => _selectedOfficeId = v);
+                  _loadAll();
+                },
+              ),
             for (final String p in const <String>['daily', 'weekly', 'monthly', 'yearly', 'all'])
               ChoiceChip(
                 label: Text(p.toUpperCase()),
@@ -1295,6 +1489,239 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
     );
   }
 
+  Future<void> _openOfficeDialog({Map<String, dynamic>? existing}) async {
+    final bool isEdit = existing != null;
+    final Map<String, dynamic> geo = existing != null && existing['geoLocation'] is Map
+        ? Map<String, dynamic>.from(existing['geoLocation'] as Map)
+        : <String, dynamic>{};
+    final TextEditingController nameCtrl = TextEditingController(text: existing?['name']?.toString() ?? '');
+    final TextEditingController addressCtrl = TextEditingController(text: existing?['address']?.toString() ?? '');
+    final TextEditingController stateCtrl = TextEditingController(text: existing?['state']?.toString() ?? '');
+    final TextEditingController lgaCtrl = TextEditingController(text: existing?['lga']?.toString() ?? '');
+    final TextEditingController phoneCtrl = TextEditingController(text: existing?['contactPhone']?.toString() ?? '');
+    final TextEditingController latCtrl = TextEditingController(text: geo['latitude']?.toString() ?? '');
+    final TextEditingController lngCtrl = TextEditingController(text: geo['longitude']?.toString() ?? '');
+    final TextEditingController landmarkCtrl = TextEditingController(text: geo['landmark']?.toString() ?? '');
+
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(isEdit ? 'Edit Delivery Office' : 'Create Delivery Office'),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Office Name *')),
+                TextField(controller: addressCtrl, decoration: const InputDecoration(labelText: 'Office Address *')),
+                Row(
+                  children: <Widget>[
+                    Expanded(child: TextField(controller: stateCtrl, decoration: const InputDecoration(labelText: 'State *'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: lgaCtrl, decoration: const InputDecoration(labelText: 'LGA *'))),
+                  ],
+                ),
+                TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Office Contact Phone *')),
+                Row(
+                  children: <Widget>[
+                    Expanded(child: TextField(controller: latCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Latitude'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: TextField(controller: lngCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Longitude'))),
+                  ],
+                ),
+                TextField(controller: landmarkCtrl, decoration: const InputDecoration(labelText: 'Geographical Landmark')),
+              ],
+            ),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+            onPressed: () async {
+              try {
+                final Map<String, dynamic> payload = <String, dynamic>{
+                  'name': nameCtrl.text.trim(),
+                  'address': addressCtrl.text.trim(),
+                  'state': stateCtrl.text.trim(),
+                  'lga': lgaCtrl.text.trim(),
+                  'contactPhone': phoneCtrl.text.trim(),
+                  if (latCtrl.text.trim().isNotEmpty) 'latitude': double.tryParse(latCtrl.text.trim()),
+                  if (lngCtrl.text.trim().isNotEmpty) 'longitude': double.tryParse(lngCtrl.text.trim()),
+                  'landmark': landmarkCtrl.text.trim(),
+                };
+                if (isEdit) {
+                  await _api.updateOffice(existing['_id'].toString(), payload);
+                } else {
+                  await _api.createOffice(payload);
+                }
+                if (ctx.mounted) Navigator.pop(ctx, true);
+                _snack(isEdit ? 'Delivery office updated.' : 'Delivery office created.');
+              } catch (e) {
+                _snack(e.toString(), error: true);
+              }
+            },
+            child: Text(isEdit ? 'Save Office' : 'Create Office'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await _loadAll();
+  }
+
+  Future<void> _openTransferManagerDialog(Map<String, dynamic> manager) async {
+    if (_offices.isEmpty) {
+      _snack('Create at least one Delivery Office first.', error: true);
+      return;
+    }
+    String targetOfficeId = _offices.first['_id'].toString();
+    final TextEditingController reasonCtrl = TextEditingController();
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setDlg) => AlertDialog(
+          title: Text('Assign / Transfer Office — ${manager['fullName'] ?? manager['email']}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              DropdownButtonFormField<String>(
+                // ignore: deprecated_member_use
+                value: targetOfficeId,
+                decoration: const InputDecoration(labelText: 'Target Delivery Office'),
+                items: _offices
+                    .map((o) => DropdownMenuItem<String>(
+                          value: o['_id'].toString(),
+                          child: Text('${o['name']} (${o['officeId'] ?? o['officeCode']})'),
+                        ))
+                    .toList(),
+                onChanged: (v) => setDlg(() => targetOfficeId = v ?? targetOfficeId),
+              ),
+              const SizedBox(height: 8),
+              TextField(controller: reasonCtrl, decoration: const InputDecoration(labelText: 'Transfer / Assignment Reason')),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+              onPressed: () async {
+                try {
+                  await _api.transferManagerToOffice(
+                    manager['_id'].toString(),
+                    targetOfficeId,
+                    reason: reasonCtrl.text.trim(),
+                  );
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                  _snack('Manager office assignment updated (historical orders preserved).');
+                } catch (e) {
+                  _snack(e.toString(), error: true);
+                }
+              },
+              child: const Text('Confirm Transfer'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _loadAll();
+  }
+
+  Widget _buildOfficesTab() {
+    final List<dynamic> compRows =
+        _officeComparison['offices'] as List? ?? const <dynamic>[];
+    return ListView(
+      padding: const EdgeInsets.all(14),
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            const Expanded(
+              child: Text('Head Office: Delivery Offices & Performance Comparison',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: _brandGreen, foregroundColor: Colors.white),
+              onPressed: () => _openOfficeDialog(),
+              icon: const Icon(Icons.add_business),
+              label: const Text('Create Delivery Office'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_offices.isEmpty)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('No delivery offices created yet. Click "Create Delivery Office" to add your first office.'),
+            ),
+          ),
+        for (final Map<String, dynamic> o in _offices)
+          Card(
+            child: ListTile(
+              leading: CircleAvatar(
+                backgroundColor: o['status'] == 'ACTIVE' ? _brandGreen : Colors.grey,
+                child: const Icon(Icons.business, color: Colors.white),
+              ),
+              title: Text('${o['name']} (${o['officeId'] ?? o['officeCode']}) — ${o['status']}'),
+              subtitle: Text(
+                '${o['address']} • ${o['lga']}, ${o['state']} • Tel: ${o['contactPhone']}\n'
+                'Manager: ${o['managerId'] is Map ? '${(o['managerId'] as Map)['fullName'] ?? (o['managerId'] as Map)['email']} (${(o['managerId'] as Map)['managerCode'] ?? ''})' : 'Unassigned'}',
+              ),
+              isThreeLine: true,
+              trailing: Wrap(
+                spacing: 6,
+                children: <Widget>[
+                  OutlinedButton(
+                    onPressed: () => _openOfficeDialog(existing: o),
+                    child: const Text('Edit'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () async {
+                      final String next = o['status'] == 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+                      await _api.updateOffice(o['_id'].toString(), <String, dynamic>{'status': next});
+                      _snack('Office status updated to $next.');
+                      await _loadAll();
+                    },
+                    child: Text(o['status'] == 'ACTIVE' ? 'Deactivate' : 'Activate'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (compRows.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 14),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  const Text('Office Performance Comparison',
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  const SizedBox(height: 8),
+                  for (final dynamic row in compRows)
+                    ListTile(
+                      dense: true,
+                      title: Text('${(row as Map)['name']} (${row['officeId']}) — Mgr: ${row['managerName']}'),
+                      subtitle: Text(
+                        'Orders: ${row['totalOrders']} (Online: ${row['onlineOrders']}, Offline: ${row['offlineOrders']}) • Riders: ${row['activeRiders']}/${row['ridersCount']} • Completion: ${row['completionRate']}%',
+                      ),
+                      trailing: Text(
+                        'Rev ${_naira(row['revenue'])}\nNet ${_naira(row['netProfit'])}',
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontWeight: FontWeight.bold, color: _brandDark),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildManagersTab() {
     return ListView(
       padding: const EdgeInsets.all(14),
@@ -1333,14 +1760,23 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                 'Interstate: ${(m['deliveryTerritory'] as Map?)?['allowInterstate'] != false ? 'Yes' : 'No'} • '
                 'Pricing Auth: ${(m['deliveryTerritory'] as Map?)?['canManagePricing'] == true ? 'Yes' : 'No'}',
               ),
-              trailing: OutlinedButton(
-                onPressed: () async {
-                  final String nextStatus = m['status'] == 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
-                  await _api.updateDeliveryManagerTerritory(m['_id'].toString(), <String, dynamic>{'status': nextStatus});
-                  _snack('Manager status changed to $nextStatus.');
-                  await _loadAll();
-                },
-                child: Text(m['status'] == 'ACTIVE' ? 'Deactivate' : 'Activate'),
+              trailing: Wrap(
+                spacing: 6,
+                children: <Widget>[
+                  OutlinedButton(
+                    onPressed: () => _openTransferManagerDialog(m),
+                    child: const Text('Transfer Office'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () async {
+                      final String nextStatus = m['status'] == 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+                      await _api.updateDeliveryManagerTerritory(m['_id'].toString(), <String, dynamic>{'status': nextStatus});
+                      _snack('Manager status changed to $nextStatus.');
+                      await _loadAll();
+                    },
+                    child: Text(m['status'] == 'ACTIVE' ? 'Deactivate' : 'Activate'),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1373,6 +1809,8 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
             const Tab(icon: Icon(Icons.analytics_outlined), text: 'Reports'),
             const Tab(icon: Icon(Icons.support_agent), text: 'Support'),
             if (widget.isHeadOffice)
+              const Tab(icon: Icon(Icons.business_outlined), text: 'Offices'),
+            if (widget.isHeadOffice)
               const Tab(icon: Icon(Icons.admin_panel_settings_outlined), text: 'Managers'),
           ],
         ),
@@ -1399,6 +1837,7 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                     _buildFinancialsTab(),
                     _buildReportsTab(),
                     _buildSupportTab(),
+                    if (widget.isHeadOffice) _buildOfficesTab(),
                     if (widget.isHeadOffice) _buildManagersTab(),
                   ],
                 ),

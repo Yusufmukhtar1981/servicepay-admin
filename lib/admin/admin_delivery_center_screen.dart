@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'admin_delivery_center_api.dart';
 import 'admin_delivery_center_riders_widgets.dart';
 import 'admin_delivery_document_actions.dart';
+import 'admin_delivery_office_dialog.dart';
 
 class AdminDeliveryCenterScreen extends StatefulWidget {
   const AdminDeliveryCenterScreen({
@@ -1642,84 +1643,183 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
   }
 
   Future<void> _openOfficeDialog({Map<String, dynamic>? existing}) async {
-    final bool isEdit = existing != null;
-    final Map<String, dynamic> geo = existing != null && existing['geoLocation'] is Map
-        ? Map<String, dynamic>.from(existing['geoLocation'] as Map)
-        : <String, dynamic>{};
-    final TextEditingController nameCtrl = TextEditingController(text: existing?['name']?.toString() ?? '');
-    final TextEditingController addressCtrl = TextEditingController(text: existing?['address']?.toString() ?? '');
-    final TextEditingController stateCtrl = TextEditingController(text: existing?['state']?.toString() ?? '');
-    final TextEditingController lgaCtrl = TextEditingController(text: existing?['lga']?.toString() ?? '');
-    final TextEditingController phoneCtrl = TextEditingController(text: existing?['contactPhone']?.toString() ?? '');
-    final TextEditingController latCtrl = TextEditingController(text: geo['latitude']?.toString() ?? '');
-    final TextEditingController lngCtrl = TextEditingController(text: geo['longitude']?.toString() ?? '');
-    final TextEditingController landmarkCtrl = TextEditingController(text: geo['landmark']?.toString() ?? '');
-
     final bool? ok = await showDialog<bool>(
       context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: Text(isEdit ? 'Edit Delivery Office' : 'Create Delivery Office'),
-        content: SizedBox(
-          width: 480,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'Office Name *')),
-                TextField(controller: addressCtrl, decoration: const InputDecoration(labelText: 'Office Address *')),
-                Row(
-                  children: <Widget>[
-                    Expanded(child: TextField(controller: stateCtrl, decoration: const InputDecoration(labelText: 'State *'))),
-                    const SizedBox(width: 8),
-                    Expanded(child: TextField(controller: lgaCtrl, decoration: const InputDecoration(labelText: 'LGA *'))),
-                  ],
-                ),
-                TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Office Contact Phone *')),
-                Row(
-                  children: <Widget>[
-                    Expanded(child: TextField(controller: latCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Latitude'))),
-                    const SizedBox(width: 8),
-                    Expanded(child: TextField(controller: lngCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Longitude'))),
-                  ],
-                ),
-                TextField(controller: landmarkCtrl, decoration: const InputDecoration(labelText: 'Geographical Landmark')),
-              ],
-            ),
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
-            onPressed: () async {
-              try {
-                final Map<String, dynamic> payload = <String, dynamic>{
-                  'name': nameCtrl.text.trim(),
-                  'address': addressCtrl.text.trim(),
-                  'state': stateCtrl.text.trim(),
-                  'lga': lgaCtrl.text.trim(),
-                  'contactPhone': phoneCtrl.text.trim(),
-                  if (latCtrl.text.trim().isNotEmpty) 'latitude': double.tryParse(latCtrl.text.trim()),
-                  if (lngCtrl.text.trim().isNotEmpty) 'longitude': double.tryParse(lngCtrl.text.trim()),
-                  'landmark': landmarkCtrl.text.trim(),
-                };
-                if (isEdit) {
-                  await _api.updateOffice(existing['_id'].toString(), payload);
-                } else {
-                  await _api.createOffice(payload);
-                }
-                if (ctx.mounted) Navigator.pop(ctx, true);
-                _snack(isEdit ? 'Delivery office updated.' : 'Delivery office created.');
-              } catch (e) {
-                _snack(e.toString(), error: true);
-              }
-            },
-            child: Text(isEdit ? 'Save Office' : 'Create Office'),
-          ),
-        ],
+      barrierDismissible: false,
+      builder: (_) => AdminDeliveryOfficeDialog(
+        api: _api,
+        existing: existing,
+        onSuccessMessage: (String msg) => _snack(msg),
       ),
     );
     if (ok == true) await _loadAll();
+  }
+
+  Future<void> _openAssignManagerToOfficeDialog(Map<String, dynamic> office) async {
+    if (_managers.isEmpty) {
+      _snack('No Delivery Manager accounts found yet. Create a Delivery Manager in the Managers tab first.', error: true);
+      return;
+    }
+    String selectedManagerId = office['managerId'] is Map
+        ? '${(office['managerId'] as Map)['_id'] ?? ''}'
+        : _managers.first['_id'].toString();
+    if (!_managers.any((m) => '${m['_id']}' == selectedManagerId)) {
+      selectedManagerId = _managers.first['_id'].toString();
+    }
+    final TextEditingController reasonCtrl = TextEditingController();
+    bool busy = false;
+
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setDlg) => AlertDialog(
+          title: Text('Assign Delivery Manager — ${office['name']}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              DropdownButtonFormField<String>(
+                // ignore: deprecated_member_use
+                value: selectedManagerId,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Select Delivery Manager *'),
+                items: _managers
+                    .map((m) => DropdownMenuItem<String>(
+                          value: '${m['_id']}',
+                          child: Text('${m['fullName'] ?? m['email']} (${m['managerCode'] ?? m['phone'] ?? ''})'),
+                        ))
+                    .toList(),
+                onChanged: busy ? null : (v) => setDlg(() => selectedManagerId = v ?? selectedManagerId),
+              ),
+              const SizedBox(height: 8),
+              TextField(controller: reasonCtrl, enabled: !busy, decoration: const InputDecoration(labelText: 'Assignment Note (optional)')),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setDlg(() => busy = true);
+                      try {
+                        await _api.assignOfficeManager(
+                          office['_id'].toString(),
+                          selectedManagerId,
+                          reason: reasonCtrl.text.trim(),
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                        _snack('Delivery Manager assigned to ${office['name']}.');
+                      } catch (e) {
+                        setDlg(() => busy = false);
+                        _snack(e.toString(), error: true);
+                      }
+                    },
+              child: Text(busy ? 'Assigning...' : 'Assign Manager'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _loadAll();
+  }
+
+  Future<void> _openAssignRiderToOfficeDialog(Map<String, dynamic> office) async {
+    if (_riders.isEmpty) {
+      _snack('No riders found yet. Use the Riders tab to create a rider for ${office['name']}.', error: true);
+      return;
+    }
+    String selectedRiderId = _riders.first['_id'].toString();
+    final TextEditingController reasonCtrl = TextEditingController(text: 'Assigned to ${office['name']}');
+    bool busy = false;
+
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setDlg) => AlertDialog(
+          title: Text('Assign Rider to ${office['name']}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              DropdownButtonFormField<String>(
+                // ignore: deprecated_member_use
+                value: selectedRiderId,
+                isExpanded: true,
+                decoration: const InputDecoration(labelText: 'Select Rider *'),
+                items: _riders
+                    .map((r) => DropdownMenuItem<String>(
+                          value: '${r['_id']}',
+                          child: Text('${r['fullName']} (${r['riderId'] ?? r['phone'] ?? ''})'),
+                        ))
+                    .toList(),
+                onChanged: busy ? null : (v) => setDlg(() => selectedRiderId = v ?? selectedRiderId),
+              ),
+              const SizedBox(height: 8),
+              TextField(controller: reasonCtrl, enabled: !busy, decoration: const InputDecoration(labelText: 'Assignment Reason')),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setDlg(() => busy = true);
+                      try {
+                        await _api.transferRiderBetweenOffices(
+                          selectedRiderId,
+                          targetOfficeId: office['_id'].toString(),
+                          reason: reasonCtrl.text.trim(),
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                        _snack('Rider assigned to ${office['name']}.');
+                      } catch (e) {
+                        setDlg(() => busy = false);
+                        _snack(e.toString(), error: true);
+                      }
+                    },
+              child: Text(busy ? 'Assigning...' : 'Assign Rider'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _loadAll();
+  }
+
+  Future<void> _openOfficePerformanceDialog(Map<String, dynamic> office) async {
+    final List<dynamic> compRows = _officeComparison['offices'] as List? ?? const <dynamic>[];
+    final String code = '${office['officeId'] ?? office['officeCode'] ?? ''}';
+    Map<String, dynamic>? row;
+    for (final dynamic item in compRows) {
+      if (item is Map && ('${item['officeId']}' == code || '${item['_id']}' == '${office['_id']}')) {
+        row = Map<String, dynamic>.from(item);
+        break;
+      }
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text('Office Performance — ${office['name']}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text('Office ID: $code • ${office['lga']}, ${office['state']}', style: const TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 10),
+            Text('Total Orders: ${row?['totalOrders'] ?? 0} (Online: ${row?['onlineOrders'] ?? 0}, Offline: ${row?['offlineOrders'] ?? 0})'),
+            Text('Riders: ${row?['activeRiders'] ?? 0} active / ${row?['ridersCount'] ?? 0} total'),
+            Text('Completion Rate: ${row?['completionRate'] ?? 0}%'),
+            Text('Revenue: ${_naira(row?['totalRevenue'] ?? 0)}'),
+            Text('Expenses: ${_naira(row?['totalExpenses'] ?? 0)}'),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+        ],
+      ),
+    );
   }
 
   Future<void> _openTransferManagerDialog(Map<String, dynamic> manager) async {
@@ -1810,32 +1910,86 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
           ),
         for (final Map<String, dynamic> o in _offices)
           Card(
-            child: ListTile(
-              leading: CircleAvatar(
-                backgroundColor: o['status'] == 'ACTIVE' ? _brandGreen : Colors.grey,
-                child: const Icon(Icons.business, color: Colors.white),
-              ),
-              title: Text('${o['name']} (${o['officeId'] ?? o['officeCode']}) — ${o['status']}'),
-              subtitle: Text(
-                '${o['address']} • ${o['lga']}, ${o['state']} • Tel: ${o['contactPhone']}\n'
-                'Manager: ${o['managerId'] is Map ? '${(o['managerId'] as Map)['fullName'] ?? (o['managerId'] as Map)['email']} (${(o['managerId'] as Map)['managerCode'] ?? ''})' : 'Unassigned'}',
-              ),
-              isThreeLine: true,
-              trailing: Wrap(
-                spacing: 6,
+            margin: const EdgeInsets.only(bottom: 10),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  OutlinedButton(
-                    onPressed: () => _openOfficeDialog(existing: o),
-                    child: const Text('Edit'),
+                  Row(
+                    children: <Widget>[
+                      CircleAvatar(
+                        backgroundColor: o['status'] == 'ACTIVE' ? _brandGreen : Colors.grey,
+                        child: const Icon(Icons.business, color: Colors.white),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              '${o['name']} (${o['officeId'] ?? o['officeCode']})',
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                            ),
+                            Text(
+                              '${o['address']} • ${o['lga']}, ${o['state']} • Tel: ${o['contactPhone']}',
+                              style: const TextStyle(fontSize: 12.5, color: Colors.black54),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Chip(
+                        label: Text('${o['status']}', style: const TextStyle(color: Colors.white, fontSize: 11)),
+                        backgroundColor: o['status'] == 'ACTIVE' ? _brandGreen : Colors.grey,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ],
                   ),
-                  OutlinedButton(
-                    onPressed: () async {
-                      final String next = o['status'] == 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-                      await _api.updateOffice(o['_id'].toString(), <String, dynamic>{'status': next});
-                      _snack('Office status updated to $next.');
-                      await _loadAll();
-                    },
-                    child: Text(o['status'] == 'ACTIVE' ? 'Deactivate' : 'Activate'),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Manager: ${o['managerId'] is Map ? '${(o['managerId'] as Map)['fullName'] ?? (o['managerId'] as Map)['email']} (${(o['managerId'] as Map)['managerCode'] ?? ''})' : 'Unassigned'}',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: <Widget>[
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+                        onPressed: () => _openAssignManagerToOfficeDialog(o),
+                        icon: const Icon(Icons.person_add_alt, size: 16),
+                        label: const Text('Assign Delivery Manager'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _openAssignRiderToOfficeDialog(o),
+                        icon: const Icon(Icons.two_wheeler, size: 16),
+                        label: const Text('Assign Riders'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _openOfficeDialog(existing: o),
+                        icon: const Icon(Icons.edit, size: 16),
+                        label: const Text('Edit Office'),
+                      ),
+                      OutlinedButton(
+                        onPressed: () async {
+                          try {
+                            final String next = o['status'] == 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+                            await _api.updateOffice(o['_id'].toString(), <String, dynamic>{'status': next});
+                            _snack('Office "${o['name']}" status updated to $next.');
+                            await _loadAll();
+                          } catch (e) {
+                            _snack(e.toString(), error: true);
+                          }
+                        },
+                        child: Text(o['status'] == 'ACTIVE' ? 'Deactivate' : 'Activate'),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => _openOfficePerformanceDialog(o),
+                        icon: const Icon(Icons.insights, size: 16),
+                        label: const Text('View Office Performance'),
+                      ),
+                    ],
                   ),
                 ],
               ),

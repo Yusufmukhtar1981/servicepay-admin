@@ -10,7 +10,6 @@ import '../logistics/logistics_operations_screens.dart';
 import 'admin_amana_screen.dart';
 import 'admin_dashboard_screen.dart';
 import 'admin_delivery_management_screen.dart';
-import 'admin_delivery_center_screen.dart';
 import 'admin_keke_fare_screen.dart';
 import 'admin_manual_funding_screen.dart';
 import 'admin_notifications_screen.dart';
@@ -66,6 +65,7 @@ import 'phase1_operations_screen.dart';
 import 'hierarchy_management_screen.dart';
 import 'provider_management_screen.dart';
 import 'admin_data_providers_screen.dart';
+import 'admin_sdde_screen.dart';
 import 'revenue_account_screen.dart';
 import 'profit_analytics_screen.dart';
 import 'properties_management_screen.dart';
@@ -81,6 +81,8 @@ import 'staff_control_centre_scoped.dart';
 import 'business_network/business_network_screen.dart';
 import 'enterprise_devices/enterprise_devices_screen.dart';
 import 'office_live/office_live_screen.dart';
+import 'admin_delivery_center_screen.dart';
+import 'bill_invoice_reconciliation/bill_invoice_reconciliation_screen.dart';
 
 const Set<String> fullAccessAdminRoles = <String>{
   'HEAD_OFFICE',
@@ -221,6 +223,14 @@ Widget expenseManagementPage(Set<String> permissions) => ExpenseManagementScreen
       key: const ValueKey<String>('financial-management'),
       initialSection: initialExpenseSection(permissions: permissions),
     );
+
+/// Exact explicit grant only; no role bypass, no wildcard.
+@visibleForTesting
+bool canAccessBillInvoiceReconciliationNavigation(
+        {required Set<String> permissions}) =>
+    permissions
+        .map((String p) => p.trim().toLowerCase())
+        .contains('bill_invoices.view');
 
 @visibleForTesting
 bool canAccessExecutiveControlNavigation({
@@ -442,6 +452,10 @@ class AdminMainNavigation extends StatefulWidget {
       permissions: access.permissions,
     )) {
       labels.add('Revenue Account');
+    }
+    if (canAccessBillInvoiceReconciliationNavigation(
+        permissions: access.permissions)) {
+      labels.add('Bill Invoice Reconciliation');
     }
     if (canAccessFinancialControlNavigation(role: access.role)) {
       labels.add('FINANCIAL CONTROL CENTER');
@@ -898,7 +912,6 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
       );
     }
 
-
     if (canAccessRevenueAccountNavigation(
       role: adminRole,
       permissions: permissions,
@@ -948,6 +961,16 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         icon: Icons.request_quote_outlined,
         activeIcon: Icons.request_quote_rounded,
         label: 'Financial Management',
+      );
+    }
+
+    if (canAccessBillInvoiceReconciliationNavigation(
+        permissions: permissions)) {
+      addNavigationPage(
+        page: BillInvoiceReconciliationScreen(permissions: permissions),
+        icon: Icons.receipt_long_outlined,
+        activeIcon: Icons.receipt_long_rounded,
+        label: 'Bill Invoice Reconciliation',
       );
     }
 
@@ -1036,6 +1059,13 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
       );
 
       addNavigationPage(
+        page: const AdminSddeScreen(),
+        icon: Icons.memory_outlined,
+        activeIcon: Icons.memory_rounded,
+        label: 'ServicePay Direct Data',
+      );
+
+      addNavigationPage(
         page: const AdminSolarScreen(),
         icon: Icons.solar_power_outlined,
         activeIcon: Icons.solar_power_rounded,
@@ -1080,10 +1110,12 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
 
     /*
      * =====================================================
-     * DELIVERY
+     * DELIVERY MANAGEMENT CENTER (DELIVERY_MANAGER & HEAD OFFICE)
      * =====================================================
      */
-    if (isHeadOffice || adminRole == 'DELIVERY_MANAGER' || hasPermission('delivery_center.view')) {
+    if (isHeadOffice ||
+        adminRole == 'DELIVERY_MANAGER' ||
+        hasPermission('delivery_center.view')) {
       addNavigationPage(
         page: AdminDeliveryCenterScreen(isHeadOffice: isHeadOffice),
         icon: Icons.hub_outlined,
@@ -1091,6 +1123,12 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         label: 'Delivery Center',
       );
     }
+
+    /*
+     * =====================================================
+     * DELIVERY
+     * =====================================================
+     */
     if (isHeadOffice || hasPermission('delivery.view')) {
       addNavigationPage(
         page: const AdminDeliveryManagementScreen(),

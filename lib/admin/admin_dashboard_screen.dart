@@ -125,6 +125,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _FintechItem('Service Pricing', Icons.price_change_outlined),
         _FintechItem('Provider Management', Icons.hub_outlined),
         _FintechItem('Data Providers', Icons.cell_tower_rounded),
+        _FintechItem('ServicePay Direct Data', Icons.memory_rounded),
         _FintechItem('Product Availability', Icons.toggle_on_outlined),
       ],
     ),
@@ -586,7 +587,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             title: section.title,
             icon: section.icon,
             items: section.items.where((item) {
-              if (const ['Official Records Requests', 'Transaction Intelligence', 'Customer Records']
+              if (const ['Official Records Requests', 'Transaction Intelligence', 'Customer Records', 'Data Providers']
                   .contains(item.title) && _marketplaceAccess?.isHeadOffice != true) { return false; }
               if (q.isEmpty) return true;
               return item.title.toLowerCase().contains(q) ||

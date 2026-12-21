@@ -1,0 +1,781 @@
+import 'package:flutter/material.dart';
+import 'admin_sdde_api.dart';
+
+const Color _sddeGreen = Color(0xFF0B6E4F);
+const Color _sddeDark = Color(0xFF073B2A);
+
+class AdminSddeScreen extends StatefulWidget {
+  const AdminSddeScreen({super.key, this.api});
+  final AdminSddeApi? api;
+
+  @override
+  State<AdminSddeScreen> createState() => _AdminSddeScreenState();
+}
+
+class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProviderStateMixin {
+  late final AdminSddeApi _api;
+  late final TabController _tabs;
+
+  String _mode = 'SANDBOX';
+  String _profitPeriod = 'monthly';
+  bool _loading = true;
+  String _error = '';
+
+  Map<String, dynamic> _overview = <String, dynamic>{};
+  List<Map<String, dynamic>> _inventory = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _devices = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _pricing = <Map<String, dynamic>>[];
+  Map<String, dynamic> _profitReport = <String, dynamic>{};
+  List<Map<String, dynamic>> _transactions = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _resellers = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _audits = <Map<String, dynamic>>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _api = widget.api ?? AdminSddeApi();
+    _tabs = TabController(length: 7, vsync: this);
+    _loadAll();
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadAll() async {
+    setState(() {
+      _loading = true;
+      _error = '';
+    });
+    try {
+      final results = await Future.wait<dynamic>(<Future<dynamic>>[
+        _api.getOverview(mode: _mode),
+        _api.getInventory(mode: _mode),
+        _api.getSimDevices(mode: _mode),
+        _api.getPricing(mode: _mode),
+        _api.getProfitReport(mode: _mode, period: _profitPeriod),
+        _api.getTransactions(mode: _mode),
+        _api.getResellers(),
+        _api.getAuditLogs(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _overview = Map<String, dynamic>.from(results[0] as Map);
+        _inventory = List<Map<String, dynamic>>.from(results[1] as List);
+        _devices = List<Map<String, dynamic>>.from(results[2] as List);
+        _pricing = List<Map<String, dynamic>>.from(results[3] as List);
+        _profitReport = Map<String, dynamic>.from(results[4] as Map);
+        _transactions = List<Map<String, dynamic>>.from(results[5] as List);
+        _resellers = List<Map<String, dynamic>>.from(results[6] as List);
+        _audits = List<Map<String, dynamic>>.from(results[7] as List);
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString().replaceFirst('Exception: ', '');
+        _loading = false;
+      });
+    }
+  }
+
+  void _snack(String msg, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), backgroundColor: error ? Colors.red.shade700 : _sddeGreen),
+    );
+  }
+
+  String _naira(dynamic v) => '₦${(num.tryParse('${v ?? 0}') ?? 0).toStringAsFixed(2)}';
+
+  Future<void> _toggleKillSwitch(bool nextState) async {
+    try {
+      await _api.updateSettings(<String, dynamic>{
+        'emergencyKillSwitch': nextState,
+        'emergencyKillSwitchReason': nextState ? 'Activated by Head Office from SDDE dashboard' : '',
+      });
+      _snack(nextState ? 'Emergency Kill Switch ACTIVATED.' : 'Emergency Kill Switch cleared.');
+      await _loadAll();
+    } catch (e) {
+      _snack(e.toString(), error: true);
+    }
+  }
+
+  Future<void> _openCreateInventoryDialog() async {
+    String network = 'MTN';
+    String category = 'SME';
+    final supplierCtrl = TextEditingController();
+    final qtyCtrl = TextEditingController(text: '100');
+    final costCtrl = TextEditingController(text: '25000');
+    final sellCtrl = TextEditingController(text: '300');
+    final thresholdCtrl = TextEditingController(text: '10');
+    bool busy = false;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Add $_mode Data Inventory'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  DropdownButtonFormField<String>(
+                    // ignore: deprecated_member_use
+                    value: network,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Network *'),
+                    items: const <String>['MTN', 'AIRTEL', 'GLO', '9MOBILE']
+                        .map((n) => DropdownMenuItem(value: n, child: Text(n == '9MOBILE' ? '9mobile / T2' : n)))
+                        .toList(),
+                    onChanged: (v) => setDlg(() => network = v ?? network),
+                  ),
+                  DropdownButtonFormField<String>(
+                    // ignore: deprecated_member_use
+                    value: category,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Data Category *'),
+                    items: const <String>['SME', 'CORPORATE_GIFTING', 'DIRECT_DATA', 'OTHER']
+                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                        .toList(),
+                    onChanged: (v) => setDlg(() => category = v ?? category),
+                  ),
+                  TextField(controller: supplierCtrl, decoration: const InputDecoration(labelText: 'Authorized Supplier *')),
+                  TextField(controller: qtyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Purchased Quantity (GB) *')),
+                  TextField(controller: costCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Total Purchase Cost (₦) *')),
+                  TextField(controller: sellCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Normal Selling Price per GB (₦) *')),
+                  TextField(controller: thresholdCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Low Stock Alert Threshold (GB)')),
+                ],
+              ),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setDlg(() => busy = true);
+                      try {
+                        await _api.createInventory(<String, dynamic>{
+                          'mode': _mode,
+                          'network': network,
+                          'category': category,
+                          'supplierName': supplierCtrl.text.trim(),
+                          'unit': 'GB',
+                          'totalQuantity': double.tryParse(qtyCtrl.text.trim()) ?? 0,
+                          'purchaseCostTotal': double.tryParse(costCtrl.text.trim()) ?? 0,
+                          'sellingPriceNormal': double.tryParse(sellCtrl.text.trim()) ?? 0,
+                          'lowStockThreshold': double.tryParse(thresholdCtrl.text.trim()) ?? 10,
+                        });
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                        _snack('Inventory record added.');
+                      } catch (e) {
+                        setDlg(() => busy = false);
+                        _snack(e.toString(), error: true);
+                      }
+                    },
+              child: Text(busy ? 'Saving...' : 'Create Inventory'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _loadAll();
+  }
+
+  Future<void> _openRegisterSimDialog() async {
+    String network = 'MTN';
+    String deviceType = 'CLOUD_SIM_HOSTING';
+    final labelCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
+    bool busy = false;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Register Future-Ready SIM Hosting Device'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  DropdownButtonFormField<String>(
+                    // ignore: deprecated_member_use
+                    value: network,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Network *'),
+                    items: const <String>['MTN', 'AIRTEL', 'GLO', '9MOBILE']
+                        .map((n) => DropdownMenuItem(value: n, child: Text(n == '9MOBILE' ? '9mobile / T2' : n)))
+                        .toList(),
+                    onChanged: (v) => setDlg(() => network = v ?? network),
+                  ),
+                  DropdownButtonFormField<String>(
+                    // ignore: deprecated_member_use
+                    value: deviceType,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Controller / Integration Type'),
+                    items: const <String>['ANDROID_CONTROLLER', 'GSM_GATEWAY', 'CLOUD_SIM_HOSTING', 'DIRECT_TELCO_API']
+                        .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                        .toList(),
+                    onChanged: (v) => setDlg(() => deviceType = v ?? deviceType),
+                  ),
+                  TextField(controller: labelCtrl, decoration: const InputDecoration(labelText: 'Device Label *')),
+                  TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'SIM Phone Number (stored masked) *')),
+                  TextField(controller: urlCtrl, decoration: const InputDecoration(labelText: 'Authorized Adapter Endpoint URL (optional)')),
+                ],
+              ),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setDlg(() => busy = true);
+                      try {
+                        await _api.registerSimDevice(<String, dynamic>{
+                          'mode': _mode,
+                          'network': network,
+                          'deviceType': deviceType,
+                          'label': labelCtrl.text.trim(),
+                          'simPhone': phoneCtrl.text.trim(),
+                          'endpointUrl': urlCtrl.text.trim(),
+                        });
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                        _snack('SIM device registered (disabled by default until approved).');
+                      } catch (e) {
+                        setDlg(() => busy = false);
+                        _snack(e.toString(), error: true);
+                      }
+                    },
+              child: Text(busy ? 'Registering...' : 'Register Device'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _loadAll();
+  }
+
+  Future<void> _openSandboxSimDialog() async {
+    String network = 'MTN';
+    String outcome = 'SUCCESS';
+    final phoneCtrl = TextEditingController(text: '08030001234');
+    final planCtrl = TextEditingController(text: 'MTN_1GB_SME');
+    bool busy = false;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: const Text('Sandbox Data Vending Simulator'),
+          content: SizedBox(
+            width: 440,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Text(
+                  'Simulates routing, atomic inventory reservation, and provider responses with ZERO real wallet debits or telecom delivery.',
+                  style: TextStyle(fontSize: 12.5, color: Colors.black54),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  // ignore: deprecated_member_use
+                  value: network,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Network'),
+                  items: const <String>['MTN', 'AIRTEL', 'GLO', '9MOBILE']
+                      .map((n) => DropdownMenuItem(value: n, child: Text(n)))
+                      .toList(),
+                  onChanged: (v) => setDlg(() => network = v ?? network),
+                ),
+                TextField(controller: planCtrl, decoration: const InputDecoration(labelText: 'Plan Code')),
+                TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Test Recipient Phone')),
+                DropdownButtonFormField<String>(
+                  // ignore: deprecated_member_use
+                  value: outcome,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Simulated Provider Outcome'),
+                  items: const <String>['SUCCESS', 'DEFINITIVE_FAILURE', 'TIMEOUT', 'PENDING']
+                      .map((o) => DropdownMenuItem(value: o, child: Text(o)))
+                      .toList(),
+                  onChanged: (v) => setDlg(() => outcome = v ?? outcome),
+                ),
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setDlg(() => busy = true);
+                      try {
+                        final res = await _api.simulateSandboxPurchase(<String, dynamic>{
+                          'network': network,
+                          'planCode': planCtrl.text.trim(),
+                          'recipientPhone': phoneCtrl.text.trim(),
+                          'volumeMb': 1024,
+                          'requireInventoryStrict': false,
+                          'simulatedOutcome': outcome,
+                          'idempotencyKey': 'sbx-${DateTime.now().millisecondsSinceEpoch}',
+                        });
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                        final tx = res['transaction'] as Map? ?? const <String, dynamic>{};
+                        _snack('Sandbox simulation ${tx['reference']} -> ${tx['status']} (${tx['providerUsed']})');
+                      } catch (e) {
+                        setDlg(() => busy = false);
+                        _snack(e.toString(), error: true);
+                      }
+                    },
+              child: Text(busy ? 'Running...' : 'Run Simulation'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _loadAll();
+  }
+
+  Widget _kpiCard(String label, String value, IconData icon, {Color color = _sddeGreen}) {
+    return SizedBox(
+      width: 205,
+      child: Card(
+        elevation: 1,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Icon(icon, color: color, size: 20),
+              const SizedBox(height: 8),
+              Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: color)),
+              const SizedBox(height: 4),
+              Text(label, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildOverviewTab() {
+    final kpis = _overview['kpis'] as Map? ?? const <String, dynamic>{};
+    final providers = _overview['providerAvailability'] as Map? ?? const <String, dynamic>{};
+    final alerts = _overview['lowInventoryAlerts'] as List? ?? const <dynamic>[];
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: <Widget>[
+            _kpiCard('Available Data Inventory', '${kpis['totalAvailableInventoryGb'] ?? 0} GB', Icons.inventory_2_outlined),
+            _kpiCard('Data Sold Today', '${kpis['totalDataSoldTodayGb'] ?? 0} GB', Icons.today_outlined),
+            _kpiCard('Data Sold This Month', '${kpis['totalDataSoldMonthGb'] ?? 0} GB', Icons.calendar_month_outlined),
+            _kpiCard('Inventory Purchase Cost', _naira(kpis['totalInventoryPurchaseCost']), Icons.account_balance_wallet_outlined),
+            _kpiCard('Total Sales Revenue', _naira(kpis['totalSalesRevenue']), Icons.payments_outlined),
+            _kpiCard('Actual Gross Profit', _naira(kpis['grossProfit']), Icons.trending_up_rounded),
+            _kpiCard('Successful Transactions', '${kpis['successfulTransactions'] ?? 0}', Icons.check_circle_outline),
+            _kpiCard('Pending / Ambiguous', '${kpis['pendingTransactions'] ?? 0}', Icons.hourglass_top_rounded, color: Colors.orange.shade800),
+            _kpiCard('Failed Transactions', '${kpis['failedTransactions'] ?? 0}', Icons.error_outline, color: Colors.red.shade700),
+            _kpiCard('Refunded Transactions', '${kpis['refundedTransactions'] ?? 0}', Icons.replay_rounded, color: Colors.blueGrey),
+            _kpiCard('Success Rate', '${kpis['transactionSuccessRate'] ?? 0}%', Icons.verified_outlined),
+            _kpiCard('Avg Processing Time', '${kpis['averageProcessingTimeMs'] ?? 0} ms', Icons.speed_rounded),
+            _kpiCard('Connected SIM Devices', '${kpis['connectedDevicesCount'] ?? 0} / ${kpis['totalDevicesCount'] ?? 0}', Icons.sim_card_outlined),
+            _kpiCard('Low Inventory Alerts', '${kpis['lowInventoryAlertsCount'] ?? 0}', Icons.warning_amber_rounded, color: Colors.amber.shade800),
+          ],
+        ),
+        const SizedBox(height: 18),
+        const Text('Provider Availability & Health', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: providers.entries.map((e) {
+            final info = e.value is Map ? e.value as Map : const <String, dynamic>{};
+            final st = '${info['status'] ?? 'UNCONFIGURED'}';
+            return Chip(
+              avatar: Icon(Icons.circle, size: 12, color: st == 'HEALTHY' ? _sddeGreen : Colors.orange),
+              label: Text('${e.key}: $st'),
+            );
+          }).toList(),
+        ),
+        if (alerts.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 18),
+          const Text('Low Inventory Alerts', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.deepOrange)),
+          for (final a in alerts)
+            Card(
+              color: Colors.orange.shade50,
+              child: ListTile(
+                leading: const Icon(Icons.warning_amber_rounded, color: Colors.deepOrange),
+                title: Text('${a['network']} ${a['category']} — ${a['supplierName']}'),
+                subtitle: Text('Available: ${a['availableQuantity']} ${a['unit']} (Threshold: ${a['lowStockThreshold']} ${a['unit']})'),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildInventoryTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            const Expanded(
+              child: Text(
+                'Atomic Data Inventory (not proof of transferable data until verified with authorized supplier)',
+                style: TextStyle(fontSize: 13, color: Colors.black54),
+              ),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
+              onPressed: _openCreateInventoryDialog,
+              icon: const Icon(Icons.add),
+              label: const Text('Add Inventory'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_inventory.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No inventory records in this mode yet.'))),
+        for (final inv in _inventory)
+          Card(
+            child: ListTile(
+              title: Text('${inv['network']} • ${inv['category']} • ${inv['supplierName']} (${inv['status']})'),
+              subtitle: Text(
+                'Available: ${inv['availableQuantity']} ${inv['unit']} | Reserved: ${inv['reservedQuantity']} | Consumed: ${inv['consumedQuantity']} | Cost: ${_naira(inv['purchaseCostTotal'])} | Sell: ${_naira(inv['sellingPriceNormal'])}',
+              ),
+              trailing: Chip(
+                label: Text(inv['supplierVerified'] == true ? 'Verified' : 'Unverified'),
+                backgroundColor: inv['supplierVerified'] == true ? Colors.green.shade100 : Colors.orange.shade100,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildSimHostingTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        Container(
+          padding: const EdgeInsets.all(12),
+          margin: const EdgeInsets.only(bottom: 12),
+          decoration: BoxDecoration(
+            color: Colors.blueGrey.shade50,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Colors.blueGrey.shade200),
+          ),
+          child: const Text(
+            'Future-Ready SIM Hosting Control Center — Execution remains disabled by default until an authorized Android controller, GSM gateway, or cloud SIM Hosting integration is approved by Head Office.',
+            style: TextStyle(fontSize: 12.5),
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
+            onPressed: _openRegisterSimDialog,
+            icon: const Icon(Icons.sim_card_outlined),
+            label: const Text('Register SIM Device'),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (_devices.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No SIM Hosting devices registered yet.'))),
+        for (final d in _devices)
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.sim_card, color: d['onlineStatus'] == 'ONLINE' ? _sddeGreen : Colors.grey),
+              title: Text('${d['label']} (${d['deviceCode']}) — ${d['network']} • ${d['simPhoneMasked']}'),
+              subtitle: Text('Type: ${d['deviceType']} | Status: ${d['onlineStatus']} | Data: ${d['availableDataMb']} MB | Balance: ${_naira(d['simBalanceNgn'])}'),
+              trailing: Switch(
+                value: d['enabled'] == true,
+                onChanged: (v) async {
+                  try {
+                    await _api.updateSimDevice(d['_id'].toString(), <String, dynamic>{'enabled': v});
+                    await _loadAll();
+                  } catch (e) {
+                    _snack(e.toString(), error: true);
+                  }
+                },
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildRoutingTab() {
+    final settings = _overview['settings'] as Map? ?? const <String, dynamic>{};
+    final routing = settings['networkRouting'] as Map? ?? const <String, dynamic>{};
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        const Text(
+          'Smart Data Routing Engine (Existing live Telecom Abode & VTUGATE routing remains untouched while liveRoutingEnabled = false)',
+          style: TextStyle(fontSize: 13, color: Colors.black54),
+        ),
+        const SizedBox(height: 12),
+        for (final net in const <String>['MTN', 'AIRTEL', 'GLO', '9MOBILE'])
+          Builder(
+            builder: (_) {
+              final cfg = routing[net] is Map ? routing[net] as Map : const <String, dynamic>{};
+              return Card(
+                child: ListTile(
+                  title: Text(net == '9MOBILE' ? '9mobile / T2' : net, style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(
+                    'Primary: ${cfg['primaryProvider'] ?? 'TELECOM_ABODE'} | Secondary: ${cfg['secondaryProvider'] ?? 'VTUGATE'} | Strategy: ${cfg['strategy'] ?? 'PRIMARY_SECONDARY'} | Auto-Fallback (definitive failure only): ${cfg['autoFallbackOnDefinitiveFailure'] == true ? 'ON' : 'OFF'}',
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPricingTab() {
+    final totals = _profitReport['totals'] as Map? ?? const <String, dynamic>{};
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                'Actual Gross Profit ($_profitPeriod) — Revenue: ${_naira(totals['revenue'])} | Cost: ${_naira(totals['cost'])} | Profit: ${_naira(totals['grossProfit'])} (Commissions remain disabled)',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            DropdownButton<String>(
+              value: _profitPeriod,
+              items: const <String>['daily', 'weekly', 'monthly', 'yearly']
+                  .map((p) => DropdownMenuItem(value: p, child: Text(p.toUpperCase())))
+                  .toList(),
+              onChanged: (v) async {
+                if (v == null) return;
+                setState(() => _profitPeriod = v);
+                await _loadAll();
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        if (_pricing.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No SDDE pricing rules configured in this mode yet.'))),
+        for (final r in _pricing)
+          Card(
+            child: ListTile(
+              title: Text('${r['network']} • ${r['planName']} (${r['planCode']})'),
+              subtitle: Text(
+                'Cost: ${_naira(r['costPrice'])} | Normal: ${_naira(r['sellingPriceNormal'])} | Aggregator: ${_naira(r['sellingPriceAggregator'])} | Merchant: ${_naira(r['sellingPriceMerchant'])} | Reseller: ${_naira(r['sellingPriceReseller'])}',
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTransactionsTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            const Expanded(
+              child: Text('Unified SDDE Transaction Monitor', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            ),
+            if (_mode == 'SANDBOX')
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
+                onPressed: _openSandboxSimDialog,
+                icon: const Icon(Icons.science_outlined),
+                label: const Text('Run Sandbox Simulation'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (_transactions.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No transactions recorded in this mode yet.'))),
+        for (final tx in _transactions)
+          Card(
+            child: ListTile(
+              title: Text('${tx['reference']} — ${tx['network']} ${tx['planCode']} (${tx['status']})'),
+              subtitle: Text(
+                'Recipient: ${tx['recipientPhone']} | Provider: ${tx['providerUsed']} | Sell: ${_naira(tx['sellingPrice'])} | Cost: ${_naira(tx['costPrice'])} | Profit: ${_naira(tx['grossProfit'])} | ${tx['processingDurationMs']}ms${tx['reconciliationRequired'] == true ? ' • RECONCILIATION REQUIRED' : ''}',
+              ),
+              trailing: Wrap(
+                spacing: 6,
+                children: <Widget>[
+                  OutlinedButton(
+                    onPressed: () async {
+                      try {
+                        await _api.requeryTransaction(tx['_id'].toString());
+                        _snack('Requery completed for ${tx['reference']}.');
+                        await _loadAll();
+                      } catch (e) {
+                        _snack(e.toString(), error: true);
+                      }
+                    },
+                    child: const Text('Requery'),
+                  ),
+                  if (tx['status'] != 'SUCCESS' && tx['status'] != 'REFUNDED')
+                    OutlinedButton(
+                      onPressed: () async {
+                        try {
+                          await _api.refundTransaction(tx['_id'].toString(), 'Head Office manual refund');
+                          _snack('Refund recorded for ${tx['reference']}.');
+                          await _loadAll();
+                        } catch (e) {
+                          _snack(e.toString(), error: true);
+                        }
+                      },
+                      child: const Text('Refund'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildResellersTab() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        const Text(
+          'ServicePay Reseller Data API (/api/v1/sdde) — Sandbox enabled; external Production API access remains disabled until authorized by Head Office.',
+          style: TextStyle(fontSize: 13, color: Colors.black54),
+        ),
+        const SizedBox(height: 12),
+        if (_resellers.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No reseller API clients registered yet.'))),
+        for (final c in _resellers)
+          Card(
+            child: ListTile(
+              title: Text('${c['name']} (${c['clientCode']}) — Key: ${c['apiKeyPrefix']}...'),
+              subtitle: Text('Sandbox Balance: ${_naira(c['sandboxBalance'])} | Prod Enabled: ${c['productionEnabled'] == true ? 'YES' : 'NO'} | Rate Limit: ${c['rateLimitPerMinute']}/min'),
+            ),
+          ),
+        const SizedBox(height: 18),
+        const Text('Recent SDDE Audit Trail', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+        for (final a in _audits.take(15))
+          ListTile(
+            dense: true,
+            leading: const Icon(Icons.history, size: 16),
+            title: Text('${a['action']} — ${a['summary']}'),
+            subtitle: Text('${a['actorRole']} • ${a['mode']}'),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = _overview['settings'] as Map? ?? const <String, dynamic>{};
+    final bool killSwitch = settings['emergencyKillSwitch'] == true;
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: _sddeDark,
+        foregroundColor: Colors.white,
+        title: const Text('ServicePay Direct Data Engine (SDDE)'),
+        actions: <Widget>[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+            child: ChoiceChip(
+              label: Text(_mode, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+              selected: true,
+              selectedColor: _mode == 'SANDBOX' ? Colors.amber.shade700 : _sddeGreen,
+              onSelected: (_) {
+                setState(() => _mode = _mode == 'SANDBOX' ? 'PRODUCTION' : 'SANDBOX');
+                _loadAll();
+              },
+            ),
+          ),
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: killSwitch ? Colors.red.shade200 : Colors.white),
+            onPressed: () => _toggleKillSwitch(!killSwitch),
+            icon: Icon(killSwitch ? Icons.power_off : Icons.shield_outlined, size: 18),
+            label: Text(killSwitch ? 'Kill Switch ON' : 'Kill Switch'),
+          ),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _loadAll),
+        ],
+        bottom: TabBar(
+          controller: _tabs,
+          isScrollable: true,
+          indicatorColor: Colors.white,
+          labelColor: Colors.white,
+          unselectedLabelColor: Colors.white70,
+          tabs: const <Tab>[
+            Tab(text: 'Overview'),
+            Tab(text: 'Inventory'),
+            Tab(text: 'SIM Hosting'),
+            Tab(text: 'Smart Routing'),
+            Tab(text: 'Pricing & Profit'),
+            Tab(text: 'Transactions'),
+            Tab(text: 'Reseller API & Audit'),
+          ],
+        ),
+      ),
+      body: Column(
+        children: <Widget>[
+          if (killSwitch)
+            Container(
+              width: double.infinity,
+              color: Colors.red.shade700,
+              padding: const EdgeInsets.all(10),
+              child: const Text(
+                'EMERGENCY KILL SWITCH ACTIVE — All SDDE data routing and execution is paused.',
+                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          if (_error.isNotEmpty)
+            Container(
+              width: double.infinity,
+              color: Colors.red.shade50,
+              padding: const EdgeInsets.all(10),
+              child: Text(_error, style: TextStyle(color: Colors.red.shade900)),
+            ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator(color: _sddeGreen))
+                : TabBarView(
+                    controller: _tabs,
+                    children: <Widget>[
+                      _buildOverviewTab(),
+                      _buildInventoryTab(),
+                      _buildSimHostingTab(),
+                      _buildRoutingTab(),
+                      _buildPricingTab(),
+                      _buildTransactionsTab(),
+                      _buildResellersTab(),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -587,7 +587,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             title: section.title,
             icon: section.icon,
             items: section.items.where((item) {
-              if (const ['Official Records Requests', 'Transaction Intelligence', 'Customer Records', 'Data Providers']
+              if (const ['Official Records Requests', 'Transaction Intelligence', 'Customer Records']
                   .contains(item.title) && _marketplaceAccess?.isHeadOffice != true) { return false; }
               if (q.isEmpty) return true;
               return item.title.toLowerCase().contains(q) ||

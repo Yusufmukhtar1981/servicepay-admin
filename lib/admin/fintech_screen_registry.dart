@@ -23,7 +23,6 @@ import 'admin_business_partners_screen.dart';
 import 'admin_referrals_screen.dart';
 
 import 'admin_bank_reconciliation_screen.dart';
-import 'bill_invoice_reconciliation/bill_invoice_reconciliation_screen.dart';
 import 'admin_transaction_requery_screen.dart';
 import 'admin_fintech_operations_screen.dart';
 import 'admin_cards_screen.dart';
@@ -101,14 +100,6 @@ Widget? fintechScreenForTitle(String title, {AdminAccess? access}) {
       );
     case 'Transaction Requery':
       return const AdminTransactionRequeryScreen();
-
-    case 'Bill Invoice Reconciliation':
-      // Exact explicit bill_invoices.view only; wildcards and roles never imply it.
-      final Set<String> granted = (access?.permissions ?? const <String>{})
-          .map((String p) => p.trim().toLowerCase())
-          .toSet();
-      if (!granted.contains('bill_invoices.view')) return null;
-      return BillInvoiceReconciliationScreen(permissions: granted);
 
     case 'Bank Reconciliation':
       return const AdminBankReconciliationScreen();

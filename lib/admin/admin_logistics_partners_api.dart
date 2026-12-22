@@ -55,13 +55,46 @@ class AdminLogisticsPartnersApi {
     return Map<String, dynamic>.from(_decode(res) as Map);
   }
 
-  Future<Map<String, dynamic>> updatePartnerStatus(String partnerId, String status, {String reason = ''}) async {
+  Future<Map<String, dynamic>> updatePartnerStatus(
+    String partnerId,
+    String status, {
+    String reason = '',
+    String? temporaryPassword,
+    bool generateTemporaryPassword = false,
+  }) async {
     final res = await _client.patch(
       _uri('/partners/$partnerId/status'),
       headers: await _headers(),
-      body: jsonEncode(<String, dynamic>{'status': status, 'reason': reason}),
+      body: jsonEncode(<String, dynamic>{
+        'status': status,
+        'reason': reason,
+        if (temporaryPassword != null && temporaryPassword.isNotEmpty) 'temporaryPassword': temporaryPassword,
+        if (generateTemporaryPassword) 'generateTemporaryPassword': true,
+      }),
     );
     return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<Map<String, dynamic>> resetPartnerPassword(
+    String partnerId, {
+    String? temporaryPassword,
+    int tempPasswordExpiryHours = 72,
+  }) async {
+    final res = await _client.post(
+      _uri('/partners/$partnerId/reset-password'),
+      headers: await _headers(),
+      body: jsonEncode(<String, dynamic>{
+        if (temporaryPassword != null && temporaryPassword.isNotEmpty) 'temporaryPassword': temporaryPassword,
+        'tempPasswordExpiryHours': tempPasswordExpiryHours,
+      }),
+    );
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> getInterstateCollaborations() async {
+    final res = await _client.get(_uri('/interstate'), headers: await _headers());
+    final d = _decode(res);
+    return d is List ? d.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList() : <Map<String, dynamic>>[];
   }
 
   Future<Map<String, dynamic>> addServiceCredits(String partnerId, double amountNgn, {String notes = ''}) async {

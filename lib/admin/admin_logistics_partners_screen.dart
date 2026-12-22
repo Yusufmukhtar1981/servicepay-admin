@@ -1,4 +1,6 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'admin_logistics_partners_api.dart';
 
 const Color _lpnGreen = Color(0xFF0B6E4F);
@@ -82,18 +84,62 @@ class _AdminLogisticsPartnersScreenState extends State<AdminLogisticsPartnersScr
 
   String _naira(dynamic v) => '₦${(num.tryParse('${v ?? 0}') ?? 0).toStringAsFixed(2)}';
 
+  String _generateTempPassword() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#';
+    final rnd = Random.secure();
+    return 'Sp@${List.generate(9, (_) => chars[rnd.nextInt(chars.length)]).join()}';
+  }
+
+  Future<void> _showOneTimeCredentialsDialog({
+    required String title,
+    required String partnerId,
+    required String loginId,
+    required String tempPassword,
+  }) async {
+    final copyText = 'ServicePay Logistics Partner Login\nPortal: https://servicepay.ng/partners\nPartner ID: $partnerId\nLogin: $loginId\nTemporary Password: $tempPassword\n(Must be changed on first login)';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SelectableText(
+          '$copyText\n\nSave or share this temporary password securely now — it is not stored in plaintext and will not be shown again.',
+        ),
+        actions: <Widget>[
+          TextButton.icon(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: copyText));
+              _snack('Temporary login details copied to clipboard.');
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('Copy Credentials'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: _lpnGreen, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _openCreatePartnerDialog() async {
     final companyCtrl = TextEditingController();
     final ownerCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
+    final loginCtrl = TextEditingController();
+    final tempPassCtrl = TextEditingController();
+    final confirmPassCtrl = TextEditingController();
     final addressCtrl = TextEditingController();
     final stateCtrl = TextEditingController(text: 'Lagos');
     final lgaCtrl = TextEditingController(text: 'Ikeja');
     final cacCtrl = TextEditingController();
     final feeCtrl = TextEditingController(text: '50');
     final trialCtrl = TextEditingController(text: '30');
+    bool obscure = true;
     bool busy = false;
+    Map<String, dynamic>? createdResult;
 
     final ok = await showDialog<bool>(
       context: context,
@@ -101,7 +147,7 @@ class _AdminLogisticsPartnersScreenState extends State<AdminLogisticsPartnersScr
         builder: (ctx, setDlg) => AlertDialog(
           title: const Text('Create Logistics Partner (Direct Head Office Onboarding)'),
           content: SizedBox(
-            width: 460,
+            width: 480,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -111,6 +157,41 @@ class _AdminLogisticsPartnersScreenState extends State<AdminLogisticsPartnersScr
                   TextField(controller: ownerCtrl, decoration: const InputDecoration(labelText: 'Owner Full Name *')),
                   TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Owner Phone *')),
                   TextField(controller: emailCtrl, decoration: const InputDecoration(labelText: 'Company Email *')),
+                  TextField(controller: loginCtrl, decoration: const InputDecoration(labelText: 'Login Identifier (optional — defaults to email)')),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: TextField(
+                          controller: tempPassCtrl,
+                          obscureText: obscure,
+                          decoration: InputDecoration(
+                            labelText: 'Temporary Password (min 8 chars) *',
+                            suffixIcon: IconButton(
+                              icon: Icon(obscure ? Icons.visibility : Icons.visibility_off),
+                              onPressed: () => setDlg(() => obscure = !obscure),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      OutlinedButton(
+                        onPressed: () {
+                          final g = _generateTempPassword();
+                          setDlg(() {
+                            tempPassCtrl.text = g;
+                            confirmPassCtrl.text = g;
+                            obscure = false;
+                          });
+                        },
+                        child: const Text('Auto-Generate'),
+                      ),
+                    ],
+                  ),
+                  TextField(
+                    controller: confirmPassCtrl,
+                    obscureText: obscure,
+                    decoration: const InputDecoration(labelText: 'Confirm Temporary Password *'),
+                  ),
                   TextField(controller: addressCtrl, decoration: const InputDecoration(labelText: 'Office Address *')),
                   TextField(controller: stateCtrl, decoration: const InputDecoration(labelText: 'State *')),
                   TextField(controller: lgaCtrl, decoration: const InputDecoration(labelText: 'LGA *')),
@@ -127,14 +208,25 @@ class _AdminLogisticsPartnersScreenState extends State<AdminLogisticsPartnersScr
               onPressed: busy
                   ? null
                   : () async {
+                      final tp = tempPassCtrl.text.trim();
+                      if (tp.isNotEmpty && tp != confirmPassCtrl.text.trim()) {
+                        _snack('Temporary password and confirmation do not match.', error: true);
+                        return;
+                      }
+                      if (tp.isNotEmpty && tp.length < 8) {
+                        _snack('Temporary password must be at least 8 characters.', error: true);
+                        return;
+                      }
                       setDlg(() => busy = true);
                       try {
-                        final created = await _api.createPartner(<String, dynamic>{
+                        createdResult = await _api.createPartner(<String, dynamic>{
                           'companyName': companyCtrl.text.trim(),
                           'cacRegistrationNumber': cacCtrl.text.trim(),
                           'ownerFullName': ownerCtrl.text.trim(),
                           'ownerPhone': phoneCtrl.text.trim(),
                           'email': emailCtrl.text.trim(),
+                          if (loginCtrl.text.trim().isNotEmpty) 'loginIdentifier': loginCtrl.text.trim(),
+                          if (tp.isNotEmpty) 'temporaryPassword': tp,
                           'officeAddress': addressCtrl.text.trim(),
                           'state': stateCtrl.text.trim(),
                           'lga': lgaCtrl.text.trim(),
@@ -142,8 +234,6 @@ class _AdminLogisticsPartnersScreenState extends State<AdminLogisticsPartnersScr
                           'freeTrialDays': int.tryParse(trialCtrl.text.trim()) ?? 30,
                         });
                         if (ctx.mounted) Navigator.pop(ctx, true);
-                        final p = created['partner'] as Map? ?? const <String, dynamic>{};
-                        _snack('Partner ${p['partnerId']} created & ACTIVE. Temp password: ${created['temporaryPassword']}');
                       } catch (e) {
                         setDlg(() => busy = false);
                         _snack(e.toString(), error: true);
@@ -155,7 +245,81 @@ class _AdminLogisticsPartnersScreenState extends State<AdminLogisticsPartnersScr
         ),
       ),
     );
-    if (ok == true) await _loadAll();
+    if (ok == true && createdResult != null) {
+      final p = createdResult!['partner'] as Map? ?? const <String, dynamic>{};
+      await _showOneTimeCredentialsDialog(
+        title: 'Partner Created — Temporary Login Credentials',
+        partnerId: '${p['partnerId'] ?? ''}',
+        loginId: '${createdResult!['loginIdentifier'] ?? createdResult!['ownerEmail'] ?? ''}',
+        tempPassword: '${createdResult!['temporaryPassword'] ?? ''}',
+      );
+      await _loadAll();
+    }
+  }
+
+  Future<void> _openResetPasswordDialog(String partnerId, String companyName) async {
+    final passCtrl = TextEditingController(text: _generateTempPassword());
+    final confirmCtrl = TextEditingController(text: passCtrl.text);
+    bool obscure = false;
+    bool busy = false;
+    Map<String, dynamic>? resetRes;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text('Reset Temporary Password — $companyName'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Text('All active sessions for this partner will be revoked and the partner will be forced to change this password on first login.', style: TextStyle(fontSize: 12, color: Colors.black54)),
+              const SizedBox(height: 8),
+              TextField(
+                controller: passCtrl,
+                obscureText: obscure,
+                decoration: InputDecoration(
+                  labelText: 'New Temporary Password *',
+                  suffixIcon: IconButton(icon: Icon(obscure ? Icons.visibility : Icons.visibility_off), onPressed: () => setDlg(() => obscure = !obscure)),
+                ),
+              ),
+              TextField(controller: confirmCtrl, obscureText: obscure, decoration: const InputDecoration(labelText: 'Confirm Temporary Password *')),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _lpnGreen, foregroundColor: Colors.white),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (passCtrl.text.trim() != confirmCtrl.text.trim() || passCtrl.text.trim().length < 8) {
+                        _snack('Passwords must match and be at least 8 characters.', error: true);
+                        return;
+                      }
+                      setDlg(() => busy = true);
+                      try {
+                        resetRes = await _api.resetPartnerPassword(partnerId, temporaryPassword: passCtrl.text.trim());
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } catch (e) {
+                        setDlg(() => busy = false);
+                        _snack(e.toString(), error: true);
+                      }
+                    },
+              child: Text(busy ? 'Resetting...' : 'Reset Password'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true && resetRes != null) {
+      await _showOneTimeCredentialsDialog(
+        title: 'Password Reset Complete',
+        partnerId: partnerId,
+        loginId: '${resetRes!['loginIdentifier'] ?? resetRes!['email'] ?? ''}',
+        tempPassword: '${resetRes!['temporaryPassword'] ?? ''}',
+      );
+      await _loadAll();
+    }
   }
 
   Future<void> _openAddCreditsDialog(String partnerId, String companyName) async {
@@ -284,12 +448,31 @@ class _AdminLogisticsPartnersScreenState extends State<AdminLogisticsPartnersScr
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(backgroundColor: _lpnGreen, foregroundColor: Colors.white),
                       onPressed: () async {
-                        await _api.updatePartnerStatus(p['partnerId'].toString(), 'ACTIVE', reason: 'Approved/Reactivated by Head Office');
-                        _snack('${p['companyName']} is now ACTIVE.');
+                        final isApprove = p['status'] == 'PENDING_REVIEW';
+                        final res = await _api.updatePartnerStatus(
+                          p['partnerId'].toString(),
+                          'ACTIVE',
+                          reason: 'Approved/Reactivated by Head Office',
+                          generateTemporaryPassword: isApprove,
+                        );
+                        if (isApprove && res['temporaryPassword'] != null) {
+                          await _showOneTimeCredentialsDialog(
+                            title: 'Partner Approved — Temporary Login Credentials',
+                            partnerId: p['partnerId'].toString(),
+                            loginId: '${p['email'] ?? ''}',
+                            tempPassword: '${res['temporaryPassword']}',
+                          );
+                        } else {
+                          _snack('${p['companyName']} is now ACTIVE.');
+                        }
                         await _loadAll();
                       },
                       child: Text(p['status'] == 'PENDING_REVIEW' ? 'Approve' : 'Reactivate'),
                     ),
+                  OutlinedButton(
+                    onPressed: () => _openResetPasswordDialog(p['partnerId'].toString(), p['companyName'].toString()),
+                    child: const Text('Reset Password'),
+                  ),
                   if (p['status'] == 'ACTIVE' || p['status'] == 'APPROVED')
                     OutlinedButton(
                       onPressed: () async {

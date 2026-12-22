@@ -324,12 +324,53 @@ class AdminVirtualAccountManagementApi {
   Future<Map<String, dynamic>> updateDualConfig(Map<String, dynamic> patch) async =>
       _data(await _send('PUT', '/dual/config', body: patch), write: true);
 
-  Future<Map<String, dynamic>> startDualBulk({int? batchSize}) async => _data(
+  Future<Map<String, dynamic>> startDualBulk({
+    int? batchSize,
+    List<String>? providers,
+    String mode = 'ELIGIBLE',
+    String reason = '',
+  }) async =>
+      _data(
         await _send('POST', '/dual/bulk/start', body: {
           if (batchSize != null) 'batchSize': batchSize,
+          if (providers != null && providers.isNotEmpty) 'providers': providers,
+          'mode': mode,
+          if (reason.trim().isNotEmpty) 'reason': reason.trim(),
         }),
         write: true,
       );
+
+  Future<Map<String, dynamic>> syncDualCustomer(String customerId) async =>
+      _data(
+        await _send(
+          'POST',
+          '/dual/customers/${Uri.encodeComponent(customerId)}/sync',
+          body: {},
+        ),
+        write: true,
+      );
+
+  Future<Map<String, dynamic>> requestCustomerAction({
+    required String customerId,
+    required String kind,
+    String provider = 'PAYSTACK',
+    String message = '',
+  }) async =>
+      _data(
+        await _send(
+          'POST',
+          '/dual/customers/${Uri.encodeComponent(customerId)}/request-action',
+          body: {
+            'kind': kind,
+            'provider': provider,
+            if (message.trim().isNotEmpty) 'message': message.trim(),
+          },
+        ),
+        write: true,
+      );
+
+  Future<Map<String, dynamic>> paystackAllocation() async =>
+      _data(await _send('GET', '/dual/paystack-allocation'));
 
   Future<Map<String, dynamic>> pauseDualBulk() async =>
       _data(await _send('POST', '/dual/bulk/pause', body: {}), write: true);

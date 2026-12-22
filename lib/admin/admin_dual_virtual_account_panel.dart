@@ -29,6 +29,7 @@ class _AdminDualVirtualAccountPanelState
   static const _muted = Color(0xff607773);
 
   Map<String, dynamic>? _stats;
+  Map<String, dynamic>? _paystackAllocation;
   List<Map<String, dynamic>> _customers = const [];
   int _page = 1;
   int _pages = 1;
@@ -69,7 +70,15 @@ class _AdminDualVirtualAccountPanelState
   }
 
   Future<void> _loadAll() async {
-    await Future.wait([_loadStats(), _loadCustomers()]);
+    await Future.wait([_loadStats(), _loadCustomers(), _loadPaystackAllocation()]);
+  }
+
+  Future<void> _loadPaystackAllocation() async {
+    try {
+      final data = await widget.api.paystackAllocation();
+      if (!mounted) return;
+      setState(() => _paystackAllocation = data);
+    } catch (_) {}
   }
 
   Future<void> _loadStats() async {
@@ -144,7 +153,12 @@ class _AdminDualVirtualAccountPanelState
     }
   }
 
-  Future<void> _bulkAction(String action) async {
+  Future<void> _bulkAction(
+    String action, {
+    List<String>? providers,
+    String mode = 'ELIGIBLE',
+    String label = 'Bulk dual virtual account provisioning',
+  }) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -153,8 +167,12 @@ class _AdminDualVirtualAccountPanelState
     });
     try {
       if (action == 'start') {
-        await widget.api.startDualBulk();
-        _notice = 'Bulk dual virtual account provisioning started.';
+        await widget.api.startDualBulk(
+          providers: providers,
+          mode: mode,
+          reason: label,
+        );
+        _notice = '$label started.';
       } else if (action == 'pause') {
         await widget.api.pauseDualBulk();
         _notice = 'Bulk provisioning paused.';
@@ -163,6 +181,47 @@ class _AdminDualVirtualAccountPanelState
         _notice = 'Bulk provisioning resumed.';
       }
       await _loadStats();
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _syncCustomer(String customerId) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await widget.api.syncDualCustomer(customerId);
+      if (!mounted) return;
+      setState(() => _notice = 'Synchronized existing provider accounts.');
+      await Future.wait([_loadStats(), _loadCustomers()]);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _requestAction(String customerId, String kind, String provider) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+    });
+    try {
+      await widget.api.requestCustomerAction(
+        customerId: customerId,
+        kind: kind,
+        provider: provider,
+      );
+      if (!mounted) return;
+      setState(() => _notice = 'In-app $kind request sent to customer.');
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {
@@ -250,9 +309,23 @@ class _AdminDualVirtualAccountPanelState
                         sub: '${rates['dualCoveragePct'] ?? 0}% dual'),
                     _statTile('With only one', '${_int(s['withOnlyOne'])}'),
                     _statTile('Without accounts', '${_int(s['withoutAny'])}'),
-                    _statTile('Pending generation', '${_int(s['pendingCount'])}'),
-                    _statTile('Failed generation', '${_int(s['failedCount'])}'),
-                    _statTile('Requiring KYC', '${_int(s['kycRequiredCount'])}'),
+                    _statTile('Processing / Pending', '${_int(s['processingCount'] ?? s['pendingCount'])}'),
+                    _statTile('Consent required', '${_int(s['consentRequiredCount'])}'),
+                    _statTile('Identity verification', '${_int(s['identityVerificationRequiredCount'] ?? s['kycRequiredCount'])}'),
+                    _statTile('Missing customer info', '${_int(s['missingInfoCount'])}'),
+                    _statTile('Provider unavailable', '${_int(s['providerUnavailableCount'])}'),
+                    _statTile('Provider limit reached', '${_int(s['providerLimitReachedCount'])}'),
+                    _statTile('Other failed', '${_int(s['failedCount'])}'),
+                    if (_paystackAllocation != null)
+                      _statTile(
+                        'Paystack DVA allocation',
+                        _paystackAllocation!['ok'] == true
+                            ? '${_int(_paystackAllocation!['totalActiveDedicatedAccounts'])} active'
+                            : 'CHECK FAILED',
+                        sub: _paystackAllocation!['increaseRequired'] == true
+                            ? 'Allocation increase needed'
+                            : _str(_paystackAllocation!['preferredBank'], 'wema-bank'),
+                      ),
                     _statTile(
                       'Paystack availability',
                       psAvail['productionReady'] == true
@@ -337,9 +410,64 @@ class _AdminDualVirtualAccountPanelState
                     FilledButton.icon(
                       key: const Key('dual-bulk-start'),
                       style: FilledButton.styleFrom(backgroundColor: _teal),
-                      onPressed: _busy || bulk['running'] == true ? null : () => _bulkAction('start'),
+                      onPressed: _busy || bulk['running'] == true
+                          ? null
+                          : () => _bulkAction(
+                                'start',
+                                providers: const ['PAYSTACK', 'SECUREWAVENG'],
+                                mode: 'ELIGIBLE',
+                                label: 'Bulk Generate Eligible (Both)',
+                              ),
                       icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('Start Bulk Provisioning'),
+                      label: const Text('Bulk Generate Eligible (Both)'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy || bulk['running'] == true
+                          ? null
+                          : () => _bulkAction(
+                                'start',
+                                providers: const ['PAYSTACK'],
+                                mode: 'ELIGIBLE',
+                                label: 'Bulk Paystack Only',
+                              ),
+                      icon: const Icon(Icons.account_balance_rounded, size: 18),
+                      label: const Text('Bulk Paystack Only'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy || bulk['running'] == true
+                          ? null
+                          : () => _bulkAction(
+                                'start',
+                                providers: const ['SECUREWAVENG'],
+                                mode: 'ELIGIBLE',
+                                label: 'Bulk SecureWaveNG Only',
+                              ),
+                      icon: const Icon(Icons.account_balance_wallet_rounded, size: 18),
+                      label: const Text('Bulk SecureWaveNG Only'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy || bulk['running'] == true
+                          ? null
+                          : () => _bulkAction(
+                                'start',
+                                providers: const ['PAYSTACK', 'SECUREWAVENG'],
+                                mode: 'RETRY_FAILED',
+                                label: 'Retry Failed Accounts',
+                              ),
+                      icon: const Icon(Icons.replay_rounded, size: 18),
+                      label: const Text('Retry Failed'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _busy || bulk['running'] == true
+                          ? null
+                          : () => _bulkAction(
+                                'start',
+                                providers: const ['PAYSTACK'],
+                                mode: 'SYNC_EXISTING',
+                                label: 'Synchronize Existing Accounts',
+                              ),
+                      icon: const Icon(Icons.sync_rounded, size: 18),
+                      label: const Text('Sync Existing'),
                     ),
                     OutlinedButton.icon(
                       key: const Key('dual-bulk-pause'),
@@ -361,10 +489,13 @@ class _AdminDualVirtualAccountPanelState
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'Bulk status: ${bulk['running'] == true ? (bulk['paused'] == true ? 'PAUSED' : 'RUNNING') : 'IDLE'}  ·  '
-                  'Processed ${_int(bulk['processed'])}  ·  Paystack +${_int(bulk['provisionedPaystack'])}  ·  '
-                  'SecureWave +${_int(bulk['provisionedSecureWave'])}  ·  Skipped both ${_int(bulk['skippedBoth'])}  ·  '
-                  'KYC ${_int(bulk['kycRequired'])}  ·  Failed ${_int(bulk['failed'])}',
+                  'Bulk status: ${bulk['running'] == true ? (bulk['paused'] == true ? 'PAUSED' : 'RUNNING') : 'IDLE'} (${_str(bulk['mode'], 'ELIGIBLE')})  ·  '
+                  'Processed ${_int(bulk['processed'])}  ·  Created PS +${_int(bulk['accountCreatedPaystack'] ?? bulk['provisionedPaystack'])}  ·  '
+                  'Created SW +${_int(bulk['accountCreatedSecureWave'] ?? bulk['provisionedSecureWave'])}  ·  '
+                  'Already exists ${_int(bulk['alreadyExists'] ?? bulk['skippedBoth'])}  ·  '
+                  'Consent ${_int(bulk['consentRequired'])}  ·  ID Verify ${_int(bulk['identityVerificationRequired'] ?? bulk['kycRequired'])}  ·  '
+                  'Missing Info ${_int(bulk['missingCustomerInformation'])}  ·  Unavailable ${_int(bulk['providerUnavailable'])}  ·  '
+                  'Limit ${_int(bulk['providerLimitReached'])}  ·  Failed ${_int(bulk['failed'])}',
                   style: const TextStyle(fontSize: 12.5, color: _muted, fontWeight: FontWeight.w600),
                 ),
               ],
@@ -418,11 +549,15 @@ class _AdminDualVirtualAccountPanelState
                     value: _statusFilter,
                     items: const [
                       DropdownMenuItem(value: 'ALL', child: Text('All statuses')),
-                      DropdownMenuItem(value: 'ACTIVE', child: Text('Active')),
+                      DropdownMenuItem(value: 'ACTIVE', child: Text('Account Created / Active')),
                       DropdownMenuItem(value: 'MISSING', child: Text('Missing account')),
-                      DropdownMenuItem(value: 'PENDING', child: Text('Pending')),
+                      DropdownMenuItem(value: 'CONSENT_REQUIRED', child: Text('Consent Required')),
+                      DropdownMenuItem(value: 'IDENTITY_VERIFICATION_REQUIRED', child: Text('Identity Verification Required')),
+                      DropdownMenuItem(value: 'MISSING_CUSTOMER_INFORMATION', child: Text('Missing Customer Info')),
+                      DropdownMenuItem(value: 'PROVIDER_UNAVAILABLE', child: Text('Provider Unavailable')),
+                      DropdownMenuItem(value: 'PROVIDER_LIMIT_REACHED', child: Text('Provider Limit Reached')),
+                      DropdownMenuItem(value: 'PROCESSING', child: Text('Processing / Pending')),
                       DropdownMenuItem(value: 'FAILED', child: Text('Failed')),
-                      DropdownMenuItem(value: 'KYC_REQUIRED', child: Text('KYC required')),
                     ],
                     onChanged: (v) {
                       setState(() => _statusFilter = v ?? 'ALL');
@@ -540,6 +675,26 @@ class _AdminDualVirtualAccountPanelState
                         ? null
                         : () => _provisionCustomer(id, 'BOTH', forceRetry: true),
                     child: const Text('Generate Both'),
+                  ),
+                OutlinedButton(
+                  onPressed: _busy ? null : () => _syncCustomer(id),
+                  child: const Text('Sync Existing'),
+                ),
+                if (_str(ps['status']) == 'CONSENT_REQUIRED')
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _requestAction(id, 'CONSENT', 'PAYSTACK'),
+                    child: const Text('Send Consent Request'),
+                  ),
+                if (_str(ps['status']) == 'IDENTITY_VERIFICATION_REQUIRED')
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _requestAction(id, 'IDENTITY_VERIFICATION', 'PAYSTACK'),
+                    child: const Text('Send Verification Request'),
+                  ),
+                if (_str(ps['status']) == 'MISSING_CUSTOMER_INFORMATION' ||
+                    _str(sw['status']) == 'MISSING_CUSTOMER_INFORMATION')
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => _requestAction(id, 'MISSING_INFO', 'PAYSTACK'),
+                    child: const Text('Request Profile Info'),
                   ),
               ],
             ),

@@ -460,30 +460,36 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
                       children: [
                         Center(
                           child: Container(
-                            width: 88,
-                            height: 88,
-                            decoration: BoxDecoration(
-                              color: Colors.green.withValues(alpha: 0.12),
-                              shape: BoxShape.circle,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 10,
                             ),
-                            child: Icon(
-                              Icons.admin_panel_settings_rounded,
-                              color: Theme.of(context).colorScheme.primary,
-                              size: 50,
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: const Color(0xFFDCE8E2),
+                              ),
+                            ),
+                            child: Image.asset(
+                              'assets/image/servicepay_logo.png',
+                              height: 82,
+                              fit: BoxFit.contain,
                             ),
                           ),
                         ),
-                        const SizedBox(height: 18),
-                        Text(
-                          'Servicepay Admin',
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Delivery & Logistics',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 29,
-                            fontWeight: FontWeight.bold,
-                            color: Theme.of(context).colorScheme.primary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.6,
+                            color: Color(0xFF0B6E4F),
                           ),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 14),
                         const Text(
                           'Admin Dashboard Login',
                           textAlign: TextAlign.center,

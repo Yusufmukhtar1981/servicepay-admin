@@ -47,6 +47,7 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
   List<Map<String, dynamic>> _expenses = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _reconciliations = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _complaints = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _supportTickets = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _managers = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> _auditLogs = <Map<String, dynamic>>[];
   Map<String, dynamic> _analytics = <String, dynamic>{};
@@ -112,6 +113,7 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
         _api.getPricingOverview(),
         _api.getAuditLogs(),
         _api.getOffices(),
+        _api.getSupportTickets(),
         if (widget.isHeadOffice) _api.getDeliveryManagers(),
         if (widget.isHeadOffice) _api.getOfficeComparison(period: _period),
       ]);
@@ -133,11 +135,12 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
         _pricing = Map<String, dynamic>.from(results[8] as Map);
         _auditLogs = List<Map<String, dynamic>>.from(results[9] as List);
         _offices = List<Map<String, dynamic>>.from(results[10] as List);
-        if (widget.isHeadOffice && results.length > 11) {
-          _managers = List<Map<String, dynamic>>.from(results[11] as List);
-        }
+        _supportTickets = List<Map<String, dynamic>>.from(results[11] as List);
         if (widget.isHeadOffice && results.length > 12) {
-          _officeComparison = Map<String, dynamic>.from(results[12] as Map);
+          _managers = List<Map<String, dynamic>>.from(results[12] as List);
+        }
+        if (widget.isHeadOffice && results.length > 13) {
+          _officeComparison = Map<String, dynamic>.from(results[13] as Map);
         }
       });
     } catch (e) {
@@ -1603,6 +1606,97 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                     ),
                   ],
                 ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text('Delivery Office Support Tickets (${_supportTickets.length})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                const SizedBox(height: 6),
+                if (_supportTickets.isEmpty)
+                  const Text('No Delivery Manager support tickets submitted yet.')
+                else
+                  for (final Map<String, dynamic> t in _supportTickets)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      elevation: 0,
+                      color: const Color(0xFFF7FBF9),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              '${t['ticketNumber']} • ${t['officeName'] ?? t['officeCode'] ?? 'Office'} • ${t['category']} (${t['priority']}) — ${t['status']}',
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            Text('${t['subject']}: ${t['description']}'),
+                            if ((t['replies'] as List?)?.isNotEmpty == true)
+                              for (final dynamic r in (t['replies'] as List))
+                                Text('[${(r as Map)['actorRole']}] ${r['actorName']}: ${r['message']}', style: const TextStyle(fontSize: 12, color: _brandDark)),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              children: <Widget>[
+                                OutlinedButton(
+                                  onPressed: () async {
+                                    final TextEditingController msg = TextEditingController();
+                                    String st = 'IN_PROGRESS';
+                                    final bool? ok = await showDialog<bool>(
+                                      context: context,
+                                      builder: (BuildContext ctx) => StatefulBuilder(
+                                        builder: (BuildContext ctx, StateSetter setDlg) => AlertDialog(
+                                          title: Text('Reply to ${t['ticketNumber']}'),
+                                          content: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: <Widget>[
+                                              DropdownButtonFormField<String>(
+                                                // ignore: deprecated_member_use
+                                                value: st,
+                                                decoration: const InputDecoration(labelText: 'Update Status'),
+                                                items: const <String>['IN_PROGRESS', 'WAITING_ON_OFFICE', 'RESOLVED', 'CLOSED']
+                                                    .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                                                    .toList(),
+                                                onChanged: (v) => setDlg(() => st = v ?? st),
+                                              ),
+                                              TextField(controller: msg, maxLines: 3, decoration: const InputDecoration(labelText: 'Head Office Response *')),
+                                            ],
+                                          ),
+                                          actions: <Widget>[
+                                            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                            ElevatedButton(
+                                              style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
+                                              onPressed: () async {
+                                                try {
+                                                  await _api.replySupportTicket(t['_id'].toString(), msg.text.trim(), status: st);
+                                                  if (ctx.mounted) Navigator.pop(ctx, true);
+                                                  _snack('Reply sent to ${t['officeName'] ?? 'office'}.');
+                                                } catch (e) {
+                                                  _snack(e.toString(), error: true);
+                                                }
+                                              },
+                                              child: const Text('Send Reply'),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    );
+                                    if (ok == true) await _loadAll();
+                                  },
+                                  child: const Text('Reply / Resolve'),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
               ],
             ),
           ),

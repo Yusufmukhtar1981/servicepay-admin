@@ -498,4 +498,28 @@ class AdminDeliveryCenterApi {
         .timeout(requestTimeout);
     return Map<String, dynamic>.from(_decode(res) as Map);
   }
+
+  Future<List<Map<String, dynamic>>> getSupportTickets() async {
+    final http.Response res = await _client
+        .get(_uri('/support-tickets'), headers: await _headers())
+        .timeout(requestTimeout);
+    final dynamic data = _decode(res);
+    return data is List
+        ? data.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList()
+        : <Map<String, dynamic>>[];
+  }
+
+  Future<Map<String, dynamic>> replySupportTicket(String ticketId, String message, {String? status}) async {
+    final http.Response res = await _client
+        .post(
+          _uri('/support-tickets/$ticketId/reply'),
+          headers: await _headers(),
+          body: jsonEncode(<String, dynamic>{
+            'message': message,
+            if (status != null && status.isNotEmpty) 'status': status,
+          }),
+        )
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
 }

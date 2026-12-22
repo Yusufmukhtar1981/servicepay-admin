@@ -222,12 +222,15 @@ class AdminVirtualAccountManagementApi {
       'Authorization': 'Bearer $token',
       if (body != null) 'Content-Type': 'application/json',
     };
-    final write = method == 'POST';
+    final write = method == 'POST' || method == 'PUT';
     try {
-      final future = write
+      final future = method == 'POST'
           ? _client.post(_uri(path, query),
-              headers: headers, body: jsonEncode(body))
-          : _client.get(_uri(path, query), headers: headers);
+              headers: headers, body: jsonEncode(body ?? <String, dynamic>{}))
+          : method == 'PUT'
+              ? _client.put(_uri(path, query),
+                  headers: headers, body: jsonEncode(body ?? <String, dynamic>{}))
+              : _client.get(_uri(path, query), headers: headers);
       return await future.timeout(timeout);
     } on TimeoutException {
       throw VirtualAccountManagementException(
@@ -299,6 +302,59 @@ class AdminVirtualAccountManagementApi {
 
   Future<VirtualAccountSummary> summary() async =>
       VirtualAccountSummary.fromJson(_data(await _send('GET', '/summary')));
+
+  Future<Map<String, dynamic>> dualStats() async =>
+      _data(await _send('GET', '/dual/stats'));
+
+  Future<Map<String, dynamic>> dualCustomers({
+    String q = '',
+    String provider = 'ALL',
+    String status = 'ALL',
+    int page = 1,
+    int limit = 15,
+  }) async =>
+      _data(await _send('GET', '/dual/customers', query: {
+        if (q.trim().isNotEmpty) 'q': q.trim(),
+        'provider': provider,
+        'status': status,
+        'page': '$page',
+        'limit': '$limit',
+      }));
+
+  Future<Map<String, dynamic>> updateDualConfig(Map<String, dynamic> patch) async =>
+      _data(await _send('PUT', '/dual/config', body: patch), write: true);
+
+  Future<Map<String, dynamic>> startDualBulk({int? batchSize}) async => _data(
+        await _send('POST', '/dual/bulk/start', body: {
+          if (batchSize != null) 'batchSize': batchSize,
+        }),
+        write: true,
+      );
+
+  Future<Map<String, dynamic>> pauseDualBulk() async =>
+      _data(await _send('POST', '/dual/bulk/pause', body: {}), write: true);
+
+  Future<Map<String, dynamic>> resumeDualBulk() async =>
+      _data(await _send('POST', '/dual/bulk/resume', body: {}), write: true);
+
+  Future<Map<String, dynamic>> provisionDualCustomer({
+    required String customerId,
+    required String provider,
+    bool forceRetry = false,
+    String reason = '',
+  }) async =>
+      _data(
+        await _send(
+          'POST',
+          '/dual/customers/${Uri.encodeComponent(customerId)}/provision',
+          body: {
+            'provider': provider,
+            'forceRetry': forceRetry,
+            if (reason.trim().isNotEmpty) 'reason': reason.trim(),
+          },
+        ),
+        write: true,
+      );
 
   Future<VirtualAccountJobPage> jobs({int page = 1, int limit = 20}) async {
     final data = _data(await _send('GET', '/jobs',

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'admin_control_center_download.dart';
 import 'admin_customer_360_api.dart';
+import 'admin_dual_virtual_account_panel.dart';
 import 'admin_permissions.dart';
 import 'admin_virtual_account_management_api.dart';
 import 'customer_360_directory.dart';
@@ -520,6 +521,12 @@ class _AdminVirtualAccountManagementScreenState
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
           children: [
             _intro(),
+            const SizedBox(height: 14),
+            AdminDualVirtualAccountPanel(
+              api: _api,
+              canManageBulk: _canBulk,
+              canGenerate: _canGenerate,
+            ),
             const SizedBox(height: 14),
             _summarySection(),
             if (_intent != null && !_submitting && _actionError != null)

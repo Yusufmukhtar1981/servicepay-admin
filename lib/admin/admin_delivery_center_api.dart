@@ -126,6 +126,10 @@ class AdminDeliveryCenterApi {
     String paymentStatus = 'ALL',
     String search = '',
     String period = 'monthly',
+    String? startDate,
+    String? endDate,
+    int page = 1,
+    int limit = 20,
     String? officeId,
   }) async {
     final Map<String, String> q = <String, String>{
@@ -134,11 +138,57 @@ class AdminDeliveryCenterApi {
       'scope': scope,
       'paymentStatus': paymentStatus,
       'period': period,
+      'page': '$page',
+      'limit': '$limit',
     };
     if (search.trim().isNotEmpty) q['search'] = search.trim();
+    if (startDate != null && startDate.isNotEmpty) q['startDate'] = startDate;
+    if (endDate != null && endDate.isNotEmpty) q['endDate'] = endDate;
     if (officeId != null && officeId.isNotEmpty) q['officeId'] = officeId;
     final http.Response res = await _client
         .get(_uri('/orders', q), headers: await _headers())
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> getCustomers({
+    String search = '',
+    String? officeId,
+  }) async {
+    final Map<String, String> q = <String, String>{};
+    if (search.trim().isNotEmpty) q['search'] = search.trim();
+    if (officeId != null && officeId.isNotEmpty) q['officeId'] = officeId;
+    final http.Response res = await _client
+        .get(_uri('/customers', q), headers: await _headers())
+        .timeout(requestTimeout);
+    final dynamic data = _decode(res);
+    return data is List
+        ? data.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList()
+        : <Map<String, dynamic>>[];
+  }
+
+  Future<List<Map<String, dynamic>>> getEmployees({String? officeId}) async {
+    final Map<String, String> q = <String, String>{};
+    if (officeId != null && officeId.isNotEmpty) q['officeId'] = officeId;
+    final http.Response res = await _client
+        .get(_uri('/employees', q), headers: await _headers())
+        .timeout(requestTimeout);
+    final dynamic data = _decode(res);
+    return data is List
+        ? data.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList()
+        : <Map<String, dynamic>>[];
+  }
+
+  Future<Map<String, dynamic>> publicTrackOrder(String trackingNumber) async {
+    final http.Response res = await _client
+        .get(_uri('/public/track/${Uri.encodeComponent(trackingNumber.trim())}'))
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<Map<String, dynamic>> calculateDeliveryPrice(Map<String, dynamic> payload) async {
+    final http.Response res = await _client
+        .post(_uri('/pricing/calculate'), headers: await _headers(), body: jsonEncode(payload))
         .timeout(requestTimeout);
     return Map<String, dynamic>.from(_decode(res) as Map);
   }
@@ -507,6 +557,13 @@ class AdminDeliveryCenterApi {
     return data is List
         ? data.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList()
         : <Map<String, dynamic>>[];
+  }
+
+  Future<Map<String, dynamic>> createSupportTicket(Map<String, dynamic> payload) async {
+    final http.Response res = await _client
+        .post(_uri('/support-tickets'), headers: await _headers(), body: jsonEncode(payload))
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
   }
 
   Future<Map<String, dynamic>> replySupportTicket(String ticketId, String message, {String? status}) async {

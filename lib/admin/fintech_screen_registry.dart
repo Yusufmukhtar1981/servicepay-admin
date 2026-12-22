@@ -36,6 +36,7 @@ import 'official_records_requests_screen.dart';
 import 'provider_management_screen.dart';
 import 'admin_data_providers_screen.dart';
 import 'admin_sdde_screen.dart';
+import 'admin_logistics_partners_screen.dart';
 // AUTO-GENERATED SAFE REGISTRY.
 // Generated only from ServicePay strict verified screens.
 // Do not manually add unverified screens here.
@@ -160,6 +161,8 @@ Widget? fintechScreenForTitle(String title, {AdminAccess? access}) {
       return const AdminDataProvidersScreen();
     case 'ServicePay Direct Data':
       return const AdminSddeScreen();
+    case 'Logistics Partners':
+      return const AdminLogisticsPartnersScreen();
     case 'Staff Management':
       return StaffManagementScreen(role: access?.role ?? '');
     case 'Wallet Funding':

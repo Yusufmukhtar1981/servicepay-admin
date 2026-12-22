@@ -126,6 +126,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _FintechItem('Provider Management', Icons.hub_outlined),
         _FintechItem('Data Providers', Icons.cell_tower_rounded),
         _FintechItem('ServicePay Direct Data', Icons.memory_rounded),
+        _FintechItem('Logistics Partners', Icons.local_shipping_rounded),
         _FintechItem('Product Availability', Icons.toggle_on_outlined),
       ],
     ),

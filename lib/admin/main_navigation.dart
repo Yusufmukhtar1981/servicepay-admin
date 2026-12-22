@@ -67,6 +67,7 @@ import 'hierarchy_management_screen.dart';
 import 'provider_management_screen.dart';
 import 'admin_data_providers_screen.dart';
 import 'admin_sdde_screen.dart';
+import 'admin_logistics_partners_screen.dart';
 import 'revenue_account_screen.dart';
 import 'profit_analytics_screen.dart';
 import 'properties_management_screen.dart';
@@ -1041,6 +1042,13 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         icon: Icons.memory_outlined,
         activeIcon: Icons.memory_rounded,
         label: 'ServicePay Direct Data',
+      );
+
+      addNavigationPage(
+        page: const AdminLogisticsPartnersScreen(),
+        icon: Icons.local_shipping_outlined,
+        activeIcon: Icons.local_shipping_rounded,
+        label: 'Logistics Partners',
       );
 
       addNavigationPage(

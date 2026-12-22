@@ -104,12 +104,16 @@ class OfficeLiveKpis {
 class OfficeLiveRevenue {
   OfficeLiveRevenue(Map<String, dynamic> j)
       : knownAmount = _numOrNull(j['knownAmount']),
+        grossProfit = _numOrNull(j['grossProfit']),
+        supplierCost = _numOrNull(j['supplierCost']),
+        telecomAbodeRevenue = _numOrNull(j['telecomAbodeRevenue']),
+        vtugateRevenue = _numOrNull(j['vtugateRevenue']),
         complete = j['complete'] == true,
         knownTransactions = _int(j['knownTransactions']),
         confirmedTransactions = _int(j['confirmedTransactions']),
         unverifiedTransactions = _int(j['unverifiedTransactions']),
         asOf = _date(j['asOf']);
-  final num? knownAmount;
+  final num? knownAmount, grossProfit, supplierCost, telecomAbodeRevenue, vtugateRevenue;
   final bool complete;
   final int knownTransactions, confirmedTransactions, unverifiedTransactions;
   final DateTime? asOf;
@@ -203,16 +207,24 @@ class OfficeLiveProvider {
       : name = _str(j['name']),
         status = _str(j['status']).toUpperCase(),
         lastActivityAt = _date(j['lastActivityAt']),
+        total = _int(j['total']),
         successful = _int(j['successful']),
         failed = _int(j['failed']),
         pending = _int(j['pending']),
+        refunded = _int(j['refunded']),
+        other = _int(j['other']),
+        volume = _num(j['volume']),
+        verifiedRevenue = _numOrNull(j['verifiedRevenue']),
+        successRate = _numOrNull(j['successRate']),
         configuredServices = _list(j['configuredServices'])
             .map((item) =>
                 '${_str(item['service'])}: ${item['enabled'] == true ? 'enabled' : 'disabled'}${item['primary'] == true ? ' (primary)' : ''}')
             .toList();
   final String name, status;
   final DateTime? lastActivityAt;
-  final int successful, failed, pending;
+  final int total, successful, failed, pending, refunded, other;
+  final num volume;
+  final num? verifiedRevenue, successRate;
   final List<String> configuredServices;
 }
 

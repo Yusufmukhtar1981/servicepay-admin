@@ -130,6 +130,47 @@ class AdminCustomerVirtualAccountApi {
         .timeout(const Duration(seconds: 30));
     return _data(response);
   }
+
+  Future<Map<String, dynamic>> generatePaystack({
+    required String customerId,
+    required String reason,
+    required String requestId,
+  }) async {
+    final token = await _token();
+    final response = await _client
+        .post(
+          Uri.parse('$baseUrl/admin/users/${Uri.encodeComponent(customerId)}/virtual-account/paystack'),
+          headers: _headers(token, jsonBody: true),
+          body: jsonEncode({'reason': reason, 'requestId': requestId}),
+        )
+        .timeout(const Duration(seconds: 35));
+    return _data(response);
+  }
+
+  Future<Map<String, dynamic>> checkPaystackStatus({
+    required String customerId,
+  }) async {
+    final token = await _token();
+    final response = await _client
+        .post(
+          Uri.parse('$baseUrl/admin/users/${Uri.encodeComponent(customerId)}/virtual-account/paystack/check-status'),
+          headers: _headers(token, jsonBody: true),
+          body: '{}',
+        )
+        .timeout(const Duration(seconds: 30));
+    final body = _decode(response);
+    final data = body['data'];
+    if (response.statusCode < 200 ||
+        response.statusCode >= 300 ||
+        body['success'] != true ||
+        data is! Map) {
+      throw Exception(_safeMessage(body, response.statusCode));
+    }
+    return <String, dynamic>{
+      'message': (body['message'] ?? 'Paystack status checked.').toString(),
+      'data': Map<String, dynamic>.from(data),
+    };
+  }
 }
 
 String _newRequestId() {
@@ -172,6 +213,9 @@ class _AdminCustomerVirtualAccountAdminState
   bool _loading = true;
   bool _loadingMore = false;
   bool _submitting = false;
+  bool _paystackBusy = false;
+  String? _paystackNotice;
+  String? _paystackError;
   bool _uncertainIntent = false;
   String? _pendingReason;
   String? _pendingRequestId;
@@ -187,6 +231,10 @@ class _AdminCustomerVirtualAccountAdminState
       _map(_map(_snapshot?['virtualAccount']));
   Map<String, dynamic> get _eligibility =>
       _map(_snapshot?['eligibility']);
+  Map<String, dynamic> get _paystackAccount =>
+      _map(_snapshot?['paystackVirtualAccount']);
+  Map<String, dynamic> get _paystackEligibility =>
+      _map(_snapshot?['paystackEligibility']);
 
   bool _isActiveAccount(Map<String, dynamic> snapshot) {
     final account = _map(snapshot['virtualAccount']);
@@ -492,6 +540,7 @@ class _AdminCustomerVirtualAccountAdminState
                     _customerCard(_map(_snapshot!['customer'])),
                     _accountCard(),
                     _eligibilityCard(),
+                    _paystackAccountCard(),
                     _historyCard(),
                   ],
                   if (_snapshot == null && !_loading && _error != null)
@@ -563,7 +612,7 @@ class _AdminCustomerVirtualAccountAdminState
     final statusText = status.replaceAll('_', ' ');
     final failure = _text(account['failureReason'], '');
     return _Panel(
-      title: 'Bank account',
+      title: 'SecureWaveNG Virtual Account',
       trailing: _StatusChip(status: statusText, known: hasAccount),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (!hasAccount)
@@ -690,6 +739,214 @@ class _AdminCustomerVirtualAccountAdminState
           style: TextStyle(color: Color(0xff708783), fontSize: 12, height: 1.4),
         ),
       ]),
+    );
+  }
+
+  Future<void> _beginPaystackAction({required bool retry}) async {
+    if (_paystackBusy || _submitting) return;
+    var reasonText = '';
+    final confirmed = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          scrollable: true,
+          title: Text(retry
+              ? 'Retry Paystack Wema Bank generation?'
+              : 'Generate Paystack Wema Bank account?'),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'This generates or retrieves a Paystack Dedicated Virtual Account (Wema Bank) for this customer while preserving any existing SecureWaveNG virtual account.',
+                  style: TextStyle(height: 1.4),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  key: const Key('paystack-va-reason'),
+                  maxLength: 500,
+                  minLines: 2,
+                  maxLines: 4,
+                  onChanged: (value) {
+                    reasonText = value;
+                    setDialogState(() {});
+                  },
+                  decoration: const InputDecoration(
+                    labelText: 'Operational reason (5–500 characters)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: _teal, foregroundColor: Colors.white),
+              onPressed: reasonText.trim().length < 5
+                  ? null
+                  : () => Navigator.pop(dialogContext, reasonText.trim()),
+              child: Text(retry ? 'Confirm retry' : 'Generate Wema Bank Account'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final reason = confirmed?.trim() ?? '';
+    if (reason.length < 5 || !mounted) return;
+    setState(() {
+      _paystackBusy = true;
+      _paystackError = null;
+      _paystackNotice = null;
+    });
+    try {
+      final data = await _api.generatePaystack(
+        customerId: widget.customerId,
+        reason: reason,
+        requestId: _newRequestId(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _snapshot = data;
+        _history = _historyItems(data['history']);
+        _cursor = data['nextCursor']?.toString();
+        _paystackNotice = 'Paystack Wema Bank Dedicated Virtual Account is ready.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _paystackError = _cleanError(error));
+      await _refresh();
+    } finally {
+      if (mounted) setState(() => _paystackBusy = false);
+    }
+  }
+
+  Future<void> _checkPaystackStatus() async {
+    if (_paystackBusy || _submitting) return;
+    setState(() {
+      _paystackBusy = true;
+      _paystackError = null;
+      _paystackNotice = null;
+    });
+    try {
+      final result = await _api.checkPaystackStatus(customerId: widget.customerId);
+      if (!mounted) return;
+      final data = _map(result['data']);
+      setState(() {
+        if (data.isNotEmpty) {
+          _snapshot = data;
+          _history = _historyItems(data['history']);
+          _cursor = data['nextCursor']?.toString();
+        }
+        _paystackNotice = _text(result['message'], 'Paystack status checked.');
+      });
+    } catch (error) {
+      if (mounted) setState(() => _paystackError = _cleanError(error));
+    } finally {
+      if (mounted) setState(() => _paystackBusy = false);
+    }
+  }
+
+  Widget _paystackAccountCard() {
+    final ps = _paystackAccount;
+    final elig = _paystackEligibility;
+    final accountNumber = _text(ps['accountNumber'], '');
+    final hasAccount = accountNumber.isNotEmpty;
+    final status = _text(ps['status'], hasAccount ? 'ACTIVE' : 'NOT CREATED');
+    final statusText = status.replaceAll('_', ' ');
+    final failure = _text(ps['failureReason'], '');
+    final canGenerate = elig['canGenerate'] == true;
+    final canRetry = elig['canRetry'] == true;
+    final canCheckStatus = elig['canCheckStatus'] != false;
+
+    return _Panel(
+      title: 'Paystack Wema Bank Virtual Account',
+      trailing: _StatusChip(status: statusText, known: hasAccount),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_paystackError != null) ...[
+            _Notice(text: _paystackError!, warning: true),
+            const SizedBox(height: 8),
+          ],
+          if (_paystackNotice != null) ...[
+            _Notice(text: _paystackNotice!),
+            const SizedBox(height: 8),
+          ],
+          if (!hasAccount)
+            const _Notice(
+              text: 'No Paystack Wema Bank account is currently assigned. Generating one preserves any existing SecureWaveNG account and prevents duplicate Paystack accounts.',
+            )
+          else ...[
+            _accountDetail('Account name', _text(ps['accountName']), copyable: true),
+            _accountDetail('Account number', accountNumber, copyable: true, prominent: true),
+            _accountDetail('Bank', _text(ps['bankName'], 'Wema Bank')),
+            _accountDetail('Provider', 'PAYSTACK'),
+            _accountDetail('Created', _date(ps['createdAt'])),
+            _accountDetail('Last updated', _date(ps['updatedAt'])),
+          ],
+          if (failure.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            _Notice(text: 'Last Paystack failure: $failure', warning: true),
+          ],
+          if (_text(elig['reason'], '').isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(_text(elig['reason']),
+                style: const TextStyle(color: Color(0xff526c67), height: 1.4, fontSize: 13)),
+          ],
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (!hasAccount && canGenerate)
+                FilledButton.icon(
+                  key: const Key('paystack-va-generate'),
+                  onPressed: _paystackBusy ? null : () => _beginPaystackAction(retry: false),
+                  style: FilledButton.styleFrom(backgroundColor: _teal, foregroundColor: Colors.white),
+                  icon: _paystackBusy
+                      ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.account_balance_outlined),
+                  label: const Text('Generate Wema Bank Account'),
+                ),
+              if (!hasAccount && canRetry)
+                FilledButton.icon(
+                  key: const Key('paystack-va-retry'),
+                  onPressed: _paystackBusy ? null : () => _beginPaystackAction(retry: true),
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xff9b5d16), foregroundColor: Colors.white),
+                  icon: const Icon(Icons.replay_rounded),
+                  label: const Text('Retry Failed Generation'),
+                ),
+              if (canCheckStatus)
+                OutlinedButton.icon(
+                  key: const Key('paystack-va-check-status'),
+                  onPressed: _paystackBusy ? null : _checkPaystackStatus,
+                  icon: const Icon(Icons.fact_check_outlined, size: 17),
+                  label: const Text('Check Account Status'),
+                ),
+              OutlinedButton.icon(
+                key: const Key('paystack-va-refresh'),
+                onPressed: _loading || _paystackBusy ? null : () => _refresh(),
+                icon: const Icon(Icons.refresh_rounded, size: 17),
+                label: const Text('Refresh Account Details'),
+              ),
+              if (hasAccount)
+                OutlinedButton.icon(
+                  key: const Key('paystack-va-copy'),
+                  onPressed: () => _copy('Paystack Wema Bank account number', accountNumber),
+                  icon: const Icon(Icons.copy_rounded, size: 17),
+                  label: const Text('Copy Account Number'),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

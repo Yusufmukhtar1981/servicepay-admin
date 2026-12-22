@@ -63,6 +63,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
   String? _error;
   String _service = '';
   String _status = '';
+  String _preset = '';
   DateTime? _from;
   DateTime? _to;
   int _page = 1;
@@ -96,6 +97,7 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
   }
 
   Map<String, String> get _filters => <String, String>{
+        if (_preset.isNotEmpty) 'preset': _preset,
         if (_from != null) 'from': _day(_from!),
         if (_to != null) 'to': _day(_to!),
         if (_service.isNotEmpty) 'service': _service,
@@ -601,6 +603,38 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
                   ]),
                 ),
                 SizedBox(
+                  width: width,
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      const Text('Period (Africa/Lagos):',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xff18352e))),
+                      for (final (String key, String label) in const <(String, String)>[
+                        ('', 'All time'),
+                        ('today', 'Today'),
+                        ('yesterday', 'Yesterday'),
+                        ('week', 'Weekly'),
+                        ('month', 'Monthly'),
+                        ('year', 'Yearly'),
+                      ])
+                        ChoiceChip(
+                          label: Text(label),
+                          selected: _preset == key && (_from == null && _to == null),
+                          onSelected: (_) {
+                            setState(() {
+                              _preset = key;
+                              _from = null;
+                              _to = null;
+                            });
+                            _applyFilters();
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                SizedBox(
                   width: itemWidth,
                   child: Wrap(
                     spacing: 4,
@@ -646,11 +680,18 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
     final Map<String, dynamic> totals = _map(_summary?['totals']);
     final Map<String, dynamic> periods = _map(_summary?['periods']);
     final List<dynamic> services = _list(_summary?['services']);
+    final List<dynamic> providers = _list(_summary?['providers']);
+    final List<dynamic> customers = _list(_summary?['customers']);
+    final List<dynamic> unverifiedRecords = _list(_summary?['unverifiedRecords']);
+    final Map<String, dynamic> highlights = _map(_summary?['providerHighlights']);
+    final Map<String, dynamic> taHighlight = _map(highlights['telecomAbode']);
+    final Map<String, dynamic> vtuHighlight = _map(highlights['vtugate']);
     final List<dynamic> trend = _list(_summary?['trend']);
     final Map<String, dynamic> breakdown = _map(_summary?['statusBreakdown']);
     final bool complete = totals['accountingComplete'] == true;
     final int uncosted = _integer(totals['uncostedTransactions']);
     final int unverified = _integer(totals['unverifiedTransactions']);
+    final int unverifiedTotal = _integer(totals['unverifiedRevenueRecords']);
     final int knownCosts = _integer(totals['costedTransactions']);
     final bool showCoverageWarning =
         !complete || uncosted > 0 || unverified > 0;
@@ -712,9 +753,33 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
               Icons.calendar_month,
               const Color(0xff8a5d49)),
           _KpiData(
-              'Provider costs',
+              'This year',
+              _periodRevenue('year', periods),
+              'Company revenue · Nigeria calendar',
+              Icons.event_note,
+              const Color(0xff176b58)),
+          _KpiData(
+              'Telecom Abode revenue',
+              _money(taHighlight['companyRevenue']),
+              'Sales ${_money(taHighlight['grossRevenue'])} · Cost ${_money(taHighlight['providerCosts'])}',
+              Icons.cell_tower,
+              const Color(0xff176b58)),
+          _KpiData(
+              'VTUGATE revenue',
+              _money(vtuHighlight['companyRevenue']),
+              'Sales ${_money(vtuHighlight['grossRevenue'])} · Cost ${_money(vtuHighlight['providerCosts'])}',
+              Icons.router_outlined,
+              const Color(0xff176b58)),
+          _KpiData(
+              'Unverified revenue records',
+              unverifiedTotal.toString(),
+              '$unverified unconfirmed · $uncosted missing supplier cost',
+              Icons.warning_amber_outlined,
+              const Color(0xffa9423d)),
+          _KpiData(
+              'Total supplier cost',
               _money(totals['providerCosts']),
-              '${_integer(totals['costedTransactions'])} with cost evidence',
+              '${_integer(totals['costedTransactions'])} with verified cost evidence',
               Icons.receipt_long,
               const Color(0xff586d63)),
           _KpiData(
@@ -766,12 +831,124 @@ class _RevenueAccountScreenState extends State<RevenueAccountScreen>
         const SizedBox(height: 14),
         _serviceTable(services),
         const SizedBox(height: 14),
+        _providerBreakdownCard(providers),
+        const SizedBox(height: 14),
+        _customerBreakdownCard(customers),
+        const SizedBox(height: 14),
+        _unverifiedBreakdownCard(unverifiedRecords),
+        const SizedBox(height: 14),
         _coverageStats(totals, complete),
         const SizedBox(height: 14),
         _ledgerSummary(),
       ],
     );
   }
+
+  Widget _providerBreakdownCard(List<dynamic> providers) => _breakdownPanel(
+        title: 'Revenue by provider',
+        subtitle: 'Verified customer sales, actual supplier cost, and gross profit by provider',
+        emptyText: 'No provider revenue records in the selected range.',
+        rows: providers.map((dynamic raw) {
+          final Map<String, dynamic> r = _map(raw);
+          return <String>[
+            _text(r['provider'], fallback: 'UNSPECIFIED'),
+            'Sales ${_money(r['grossRevenue'])}',
+            'Cost ${_money(r['providerCosts'])}',
+            'Gross profit ${_money(r['grossProfit'])}',
+            'Verified ${_integer(r['companyRevenueTransactions'])} · Unverified ${_integer(r['unverifiedTransactions']) + _integer(r['uncostedTransactions'])}',
+          ];
+        }).toList(),
+      );
+
+  Widget _customerBreakdownCard(List<dynamic> customers) => _breakdownPanel(
+        title: 'Revenue by customer (Top 25)',
+        subtitle: 'Ranked by verified company revenue in the selected date range',
+        emptyText: 'No customer revenue records in the selected range.',
+        rows: customers.map((dynamic raw) {
+          final Map<String, dynamic> r = _map(raw);
+          final String phone = _text(r['customerPhone']);
+          return <String>[
+            '${_text(r['customerName'], fallback: 'Customer')}${phone.isNotEmpty ? ' ($phone)' : ''}',
+            'Sales ${_money(r['grossRevenue'])}',
+            'Cost ${_money(r['providerCosts'])}',
+            'Revenue ${_money(r['companyRevenue'])}',
+            '${_integer(r['successfulTransactions'])} tx',
+          ];
+        }).toList(),
+      );
+
+  Widget _unverifiedBreakdownCard(List<dynamic> records) => _breakdownPanel(
+        title: 'Unverified revenue records',
+        subtitle: 'Successful transactions awaiting verified supplier cost or provider evidence (never assumed to be zero cost)',
+        emptyText: 'All revenue-eligible transactions in this range have verified supplier cost and provider evidence.',
+        rows: records.map((dynamic raw) {
+          final Map<String, dynamic> r = _map(raw);
+          return <String>[
+            '${_text(r['serviceType'])} · ${_text(r['provider'])}',
+            _text(r['accountingStatus']),
+            '${_integer(r['count'])} tx',
+            'Volume ${_money(r['volume'])}',
+          ];
+        }).toList(),
+      );
+
+  Widget _breakdownPanel({
+    required String title,
+    required String subtitle,
+    required String emptyText,
+    required List<List<String>> rows,
+  }) =>
+      Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xffdce5df)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(title,
+                style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: Color(0xff18352e))),
+            const SizedBox(height: 3),
+            Text(subtitle,
+                style: const TextStyle(fontSize: 12, color: Color(0xff60716c))),
+            const SizedBox(height: 10),
+            if (rows.isEmpty)
+              Text(emptyText,
+                  style: const TextStyle(fontSize: 13, color: Color(0xff60716c)))
+            else
+              for (final List<String> cols in rows)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xfff4f7f5),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Wrap(
+                    spacing: 14,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: <Widget>[
+                      Text(cols.first,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: Color(0xff18352e))),
+                      for (final String extra in cols.skip(1))
+                        Text(extra,
+                            style: const TextStyle(
+                                fontSize: 12.5, color: Color(0xff3c544e))),
+                    ],
+                  ),
+                ),
+          ],
+        ),
+      );
 
   Widget _coverageWarning(String title, String message) => Container(
         padding: const EdgeInsets.all(14),

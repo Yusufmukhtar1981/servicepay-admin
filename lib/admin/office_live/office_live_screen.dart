@@ -850,18 +850,23 @@ class _Dashboard extends StatelessWidget {
     final String value = r.knownAmount == null
         ? 'Not available'
         : fmtNairaCompact(r.knownAmount!);
+    final String gpText = r.grossProfit == null
+        ? ''
+        : '  |  Gross profit ${fmtNairaCompact(r.grossProfit!)}';
+    final String provText =
+        '  |  TA ${fmtNairaCompact(r.telecomAbodeRevenue ?? 0)} · VTU ${fmtNairaCompact(r.vtugateRevenue ?? 0)}';
     final String detail = r.complete
-        ? 'Company earnings, ${fmtInt(r.confirmedTransactions)} confirmed transactions'
-        : 'Verified known subtotal. Incomplete coverage: ${fmtInt(r.unverifiedTransactions)} unverified';
+        ? '${fmtInt(r.confirmedTransactions)} verified$gpText$provText'
+        : 'Verified subtotal$gpText$provText · ${fmtInt(r.unverifiedTransactions)} unverified';
     return OLKpi(
       key: const ValueKey<String>('office-live-revenue'),
       scale: scale,
       accent: r.complete ? OL.green : OL.amber,
-      label: r.complete ? 'Company revenue' : 'Company revenue (partial)',
+      label: r.complete ? 'Verified company revenue' : 'Verified revenue (reconciling)',
       value: value,
       detail: detail,
       semantic:
-          'Company revenue, separate from transaction volume: ${r.knownAmount == null ? 'not available' : fmtNairaFull(r.knownAmount!)}. $detail. ${fmtInt(r.knownTransactions)} transactions with known revenue, as of ${fmtWatTime(r.asOf)}.',
+          'Verified company revenue, separate from transaction volume: ${r.knownAmount == null ? 'not available' : fmtNairaFull(r.knownAmount!)}. $detail. ${fmtInt(r.knownTransactions)} transactions with verified revenue, as of ${fmtWatTime(r.asOf)}.',
     );
   }
 
@@ -1186,7 +1191,17 @@ class _Dashboard extends StatelessWidget {
                 humanize(p.name),
                 p.status == 'NOT_PROBED' ? 'UNVERIFIED' : sys(p.status),
                 p.status == 'NOT_PROBED' ? OL.slate : statusColor(p.status),
-                'Last ${fmtWatTime(p.lastActivityAt)}  ${fmtInt(p.successful)}/${fmtInt(p.failed)}/${fmtInt(p.pending)}'),
+                'Last ${fmtWatTime(p.lastActivityAt)}  ·  ${p.successRate == null ? 'No tx' : '${p.successRate!.toStringAsFixed(1)}% ok'}'),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                'OK ${fmtInt(p.successful)} · Pend ${fmtInt(p.pending)} · Fail ${fmtInt(p.failed)} · Ref ${fmtInt(p.refunded)}'
+                '${p.other > 0 ? ' · Other ${fmtInt(p.other)}' : ''}'
+                '  |  Vol ${fmtNairaCompact(p.volume)}'
+                '${p.verifiedRevenue != null ? '  |  Rev ${fmtNairaCompact(p.verifiedRevenue!)}' : ''}',
+                style: olText(11.5, color: OL.muted),
+              ),
+            ),
             if (p.configuredServices.isNotEmpty)
               Padding(
                   padding: const EdgeInsets.only(bottom: 6),
@@ -1198,7 +1213,7 @@ class _Dashboard extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-                'Unverified: providers are not actively probed. Counts are successful / failed / pending in the last 24 hours. Configuration is not a connectivity check.',
+                'Unverified: provider availability is only shown when independently probed. Success rate divides successful by total 24h transactions (including failed, pending, refunded, and unknown statuses).',
                 style: olText(11, color: OL.slate)),
           ),
       ]),

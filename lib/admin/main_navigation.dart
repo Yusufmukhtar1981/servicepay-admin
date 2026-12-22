@@ -10,7 +10,7 @@ import '../logistics/logistics_operations_screens.dart';
 import 'admin_amana_screen.dart';
 import 'admin_dashboard_screen.dart';
 import 'admin_delivery_management_screen.dart';
-import 'admin_delivery_center_screen.dart';
+import 'admin_delivery_manager_dashboard_screen.dart';
 import 'admin_keke_fare_screen.dart';
 import 'admin_manual_funding_screen.dart';
 import 'admin_notifications_screen.dart';
@@ -1117,7 +1117,7 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
      */
     if (isHeadOffice || adminRole == 'DELIVERY_MANAGER' || hasPermission('delivery_center.view')) {
       addNavigationPage(
-        page: AdminDeliveryCenterScreen(isHeadOffice: isHeadOffice),
+        page: AdminDeliveryManagerDashboardScreen(isHeadOffice: isHeadOffice),
         icon: Icons.hub_outlined,
         activeIcon: Icons.hub_rounded,
         label: 'Delivery Center',
@@ -1656,6 +1656,10 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
   Widget build(BuildContext context) {
     if (isLoading) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    if (adminRole == 'DELIVERY_MANAGER') {
+      return const AdminDeliveryManagerDashboardScreen(isHeadOffice: false);
     }
 
     if (pages.isEmpty) {

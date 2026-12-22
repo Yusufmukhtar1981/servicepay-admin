@@ -545,7 +545,8 @@ class _AdminLogisticsPartnerDetailScreenState extends State<AdminLogisticsPartne
             children: <Widget>[
               if (!trialOnly) ...<Widget>[
                 DropdownButtonFormField<String>(
-                  initialValue: model,
+                  // ignore: deprecated_member_use
+                  value: model,
                   decoration: const InputDecoration(labelText: 'Billing Model'),
                   items: const <String>['PAY_PER_DELIVERY', 'MONTHLY_SUBSCRIPTION', 'PERCENTAGE_FEE', 'FREE_TRIAL', 'CUSTOM_ENTERPRISE']
                       .map((m) => DropdownMenuItem(value: m, child: Text(m)))

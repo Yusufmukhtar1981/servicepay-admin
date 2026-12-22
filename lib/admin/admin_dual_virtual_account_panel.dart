@@ -642,7 +642,7 @@ class _AdminDualVirtualAccountPanelState
             const SizedBox(width: 6),
             Switch(
               value: value,
-              activeThumbColor: _teal,
+              activeColor: _teal,
               onChanged: _busy ? null : onChanged,
             ),
           ],

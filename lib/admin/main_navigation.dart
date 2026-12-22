@@ -67,6 +67,7 @@ import 'hierarchy_management_screen.dart';
 import 'provider_management_screen.dart';
 import 'admin_data_providers_screen.dart';
 import 'admin_sdde_screen.dart';
+import 'admin_logistics_partners_api.dart';
 import 'admin_logistics_partners_screen.dart';
 import 'revenue_account_screen.dart';
 import 'profit_analytics_screen.dart';
@@ -489,6 +490,7 @@ class AdminMainNavigation extends StatefulWidget {
 
 class _AdminMainNavigationState extends State<AdminMainNavigation> {
   int currentIndex = 0;
+  int _pendingLogisticsPartnerCount = 0;
   final Set<int> _visitedStaffPageIndices = <int>{};
 
   bool isLoading = true;
@@ -513,6 +515,20 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
     super.initState();
 
     loadAccessAndConfigureNavigation();
+    _loadPendingLogisticsPartnerCount();
+  }
+
+  Future<void> _loadPendingLogisticsPartnerCount() async {
+    try {
+      final count = await AdminLogisticsPartnersApi().getPendingCount();
+      if (!mounted) return;
+      if (count != _pendingLogisticsPartnerCount) {
+        setState(() {
+          _pendingLogisticsPartnerCount = count;
+          if (!isLoading) configureNavigation();
+        });
+      }
+    } catch (_) {}
   }
 
   String normalizeRole(String? value) {
@@ -1048,7 +1064,7 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         page: const AdminLogisticsPartnersScreen(),
         icon: Icons.local_shipping_outlined,
         activeIcon: Icons.local_shipping_rounded,
-        label: 'Logistics Partners',
+        label: _pendingLogisticsPartnerCount > 0 ? 'Logistics Partners ($_pendingLogisticsPartnerCount)' : 'Logistics Partners',
       );
 
       addNavigationPage(

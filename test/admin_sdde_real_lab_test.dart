@@ -49,4 +49,35 @@ void main() {
     expect(find.text('Record real test bundle'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a rejected save keeps the typed form and shows the reason', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var reject = true;
+    final api = AdminSddeApi(
+      baseUrl: 'https://test.invalid',
+      tokenLoader: () async => 't',
+      client: MockClient((request) async {
+        if (request.method == 'POST' && reject) {
+          return http.Response(jsonEncode(<String, dynamic>{'message': 'Enter a valid number.'}), 400);
+        }
+        return http.Response(jsonEncode(<String, dynamic>{'data': lab}), 200);
+      }),
+    );
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SddeRealLabTab(api: api))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add test number'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Name'), 'My line');
+    await tester.enterText(find.widgetWithText(TextField, 'Phone number'), '123');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a valid number.'), findsOneWidget);
+    expect(find.text('My line'), findsOneWidget);
+    reject = false;
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Approve a test number'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

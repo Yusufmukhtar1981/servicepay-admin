@@ -90,19 +90,25 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
     }
   }
 
-  /// A small form dialog. Returns the text values, or null when cancelled.
-  Future<Map<String, String>?> _form(
+  /// A form dialog that submits while open: a rejected save shows the server's
+  /// reason and keeps everything that was typed.
+  Future<void> _form(
     String title,
     Map<String, String> fields, {
     Map<String, String> initial = const <String, String>{},
     String? confirmation,
+    required Future<void> Function(Map<String, String> values) onSubmit,
+    required String success,
   }) async {
     final controllers = <String, TextEditingController>{
       for (final key in fields.keys) key: TextEditingController(text: initial[key] ?? ''),
     };
     var confirmed = confirmation == null;
-    return showDialog<Map<String, String>>(
+    var saving = false;
+    var problem = '';
+    final saved = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
           title: Text(title),
@@ -127,19 +133,45 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
             ),
           ),
           actions: <Widget>[
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            // Outside the scroll area so the reason is visible on a small screen.
+            if (problem.isNotEmpty)
+              SizedBox(
+                width: 460,
+                child: Text(problem, style: TextStyle(color: Colors.red.shade700, fontWeight: FontWeight.w700)),
+              ),
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
             ElevatedButton(
-              onPressed: confirmed
-                  ? () => Navigator.pop(ctx, <String, String>{
-                        for (final c in controllers.entries) c.key: c.value.text.trim(),
-                      })
+              onPressed: confirmed && !saving
+                  ? () async {
+                      setDlg(() {
+                        saving = true;
+                        problem = '';
+                      });
+                      try {
+                        await onSubmit(<String, String>{
+                          for (final c in controllers.entries) c.key: c.value.text.trim(),
+                        });
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDlg(() {
+                            saving = false;
+                            problem = e.toString().replaceFirst('Exception: ', '');
+                          });
+                        }
+                      }
+                    }
                   : null,
-              child: const Text('Save'),
+              child: Text(saving ? 'Saving…' : 'Save'),
             ),
           ],
         ),
       ),
     );
+    if (saved == true) {
+      _snack(success);
+      await _load();
+    }
   }
 
   Widget _title(String text) => Padding(
@@ -235,8 +267,12 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
             avatar: const Icon(Icons.add, size: 16),
             label: const Text('Add test number'),
             onPressed: () async {
-              final v = await _form('Approve a test number', <String, String>{'label': 'Name', 'phone': 'Phone number'});
-              if (v != null) await _run(() => widget.api.addRealRecipient(v['label']!, v['phone']!), 'Number approved.');
+              await _form(
+                'Approve a test number',
+                <String, String>{'label': 'Name', 'phone': 'Phone number'},
+                onSubmit: (v) => widget.api.addRealRecipient(v['label']!, v['phone']!),
+                success: 'Number approved.',
+              );
             },
           ),
         ],
@@ -395,7 +431,7 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
     final success = outcome == 'SUCCESS';
     final needsBalance = outcome != 'PENDING_RECONCILIATION';
     final needsResponse = success && '${t['networkResponse'] ?? ''}'.length < 5;
-    final v = await _form(
+    await _form(
       success ? 'Confirm success' : (needsBalance ? 'Confirm failed' : 'Mark for reconciliation'),
       <String, String>{
         'note': 'How you verified this',
@@ -403,15 +439,12 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
         if (needsResponse) 'networkResponse': 'Actual network response',
       },
       confirmation: success ? 'The recipient confirmed they received the data.' : null,
-    );
-    if (v == null) return;
-    await _run(
-      () => widget.api.resolveRealTransfer('${t['_id']}', <String, dynamic>{
+      onSubmit: (v) => widget.api.resolveRealTransfer('${t['_id']}', <String, dynamic>{
         ...v,
         'outcome': outcome,
         if (success) 'recipientConfirmed': true,
       }),
-      'Transfer updated.',
+      success: 'Transfer updated.',
     );
   }
 
@@ -509,7 +542,7 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
         'dailyMaxMb': '2048',
       },
     };
-    final v = await _form(
+    await _form(
       'Verify real test bundle',
       <String, String>{
         'simPhone': existing == null ? 'SIM number' : 'SIM number (blank keeps current)',
@@ -525,11 +558,10 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
       },
       initial: initial,
       confirmation: 'This device and SIM are company owned, and I checked the balance just now.',
-    );
-    if (v == null) return;
-    await _run(
-      () => widget.api.saveRealInventory(<String, dynamic>{
-        ...v,
+      onSubmit: (v) => widget.api.saveRealInventory(<String, dynamic>{
+        // Accept "10,240" or "₦2,900" as typed.
+        for (final e in v.entries)
+          e.key: e.key == 'simPhone' || e.key == 'expiresAt' ? e.value : e.value.replaceAll(RegExp(r'[,₦\s]'), ''),
         // The bundle is usable until the end of the expiry day in Nigeria.
         'expiresAt': '${v['expiresAt']}T23:59:59+01:00',
         'deviceId': deviceId,
@@ -537,7 +569,7 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
         'companyOwnedConfirmed': true,
         'balanceCheckedNow': true,
       }),
-      'Real test inventory saved.',
+      success: 'Real test inventory saved.',
     );
   }
 }

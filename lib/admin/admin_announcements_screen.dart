@@ -435,13 +435,40 @@ class _AnnouncementEditorState extends State<_AnnouncementEditor> {
   late final TextEditingController _eligibilityEndAt;
   late final TextEditingController _eligibleTransactionTypes;
   late final TextEditingController _rewardDescription;
-  String _type = 'INFO';
+  String _type = 'PROMOTION';
   String _style = 'BANNER';
-  String _visibility = 'ONCE';
+  String _visibility = 'UNTIL_DISMISSED';
   String _audience = 'ALL';
   String _campaignStatus = 'DRAFT';
+  bool _isActive = true;
   bool _trackingEnabled = false;
   bool _uploading = false;
+
+  Future<void> _pickIsoDateTime(TextEditingController target) async {
+    final existing = DateTime.tryParse(target.text.trim())?.toLocal();
+    final now = DateTime.now();
+    final pickedDate = await showDatePicker(
+      context: context,
+      initialDate: existing ?? now,
+      firstDate: DateTime(now.year - 1),
+      lastDate: DateTime(now.year + 5),
+    );
+    if (pickedDate == null || !mounted) return;
+    final pickedTime = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(existing ?? now),
+    );
+    final dt = DateTime(
+      pickedDate.year,
+      pickedDate.month,
+      pickedDate.day,
+      pickedTime?.hour ?? 0,
+      pickedTime?.minute ?? 0,
+    ).toUtc();
+    if (mounted) {
+      setState(() => target.text = dt.toIso8601String());
+    }
+  }
   Future<void> _uploadImage() async {
     setState(() => _uploading = true);
     try {
@@ -524,6 +551,7 @@ class _AnnouncementEditorState extends State<_AnnouncementEditor> {
     _visibility = i['visibility']?.toString() ?? _visibility;
     _audience = i['audience']?.toString() ?? _audience;
     _campaignStatus = i['campaignStatus']?.toString() ?? _campaignStatus;
+    _isActive = widget.item == null ? true : i['isActive'] == true;
   }
 
   @override
@@ -689,27 +717,69 @@ class _AnnouncementEditorState extends State<_AnnouncementEditor> {
                 Column(children: [
                   TextFormField(
                       controller: _startAt,
-                      decoration: _dec('Start at (ISO 8601)').copyWith(
-                          helperText: 'Use Z for UTC or an explicit timezone offset. Blank: no start limit.')),
+                      decoration: _dec('Start at (ISO 8601, optional)').copyWith(
+                          helperText: 'Blank: publish immediately with no start limit.',
+                          suffixIcon: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Pick start date & time',
+                                icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                                onPressed: () => _pickIsoDateTime(_startAt),
+                              ),
+                              if (_startAt.text.isNotEmpty)
+                                IconButton(
+                                  tooltip: 'Clear start date',
+                                  icon: const Icon(Icons.clear, size: 18),
+                                  onPressed: () => setState(() => _startAt.clear()),
+                                ),
+                            ],
+                          ))),
                   const SizedBox(height: 12),
                   TextFormField(
                       controller: _endAt,
-                      decoration: _dec('End at (ISO 8601)').copyWith(
-                          helperText: 'Expired promotions are hidden even when Active is enabled.')),
+                      decoration: _dec('Expiry / End at (ISO 8601, optional)').copyWith(
+                          helperText: 'Expired promotions are automatically hidden.',
+                          suffixIcon: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Pick expiry date & time',
+                                icon: const Icon(Icons.calendar_today_outlined, size: 18),
+                                onPressed: () => _pickIsoDateTime(_endAt),
+                              ),
+                              if (_endAt.text.isNotEmpty)
+                                IconButton(
+                                  tooltip: 'Clear expiry date',
+                                  icon: const Icon(Icons.clear, size: 18),
+                                  onPressed: () => setState(() => _endAt.clear()),
+                                ),
+                            ],
+                          ))),
                 ]),
+                const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                     isExpanded: true,
                     value: _visibility,
                     decoration: _dec('Visibility'),
                     items: [
-                      'ONCE',
-                      'EVERY_LOGIN',
                       'UNTIL_DISMISSED',
+                      'EVERY_LOGIN',
+                      'ONCE',
                       'MANDATORY'
                     ]
                         .map((v) => DropdownMenuItem(value: v, child: Text(v)))
                         .toList(),
                     onChanged: (v) => setState(() => _visibility = v!)),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Publish immediately (Active)'),
+                  subtitle: const Text(
+                      'When enabled, this promo banner appears on Customer Web & Android within 30 seconds.'),
+                  value: _isActive,
+                  onChanged: (value) => setState(() => _isActive = value),
+                ),
                  const SizedBox(height: 16),
                  Card(
                    elevation: 0,
@@ -925,7 +995,7 @@ class _AnnouncementEditorState extends State<_AnnouncementEditor> {
               ? 'VALUE'
               : _trackingMetric.text.trim(),
         },
-        'isActive': widget.item?['isActive'] ?? false,
+        'isActive': _isActive,
       };
   void _preview() => showDialog<void>(
         context: context,

@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'admin_delivery_document_actions.dart' as doc_actions;
 
 class AdminRiderWithdrawalsScreen extends StatefulWidget {
   const AdminRiderWithdrawalsScreen({
@@ -33,6 +35,15 @@ class _AdminRiderWithdrawalsScreenState
 
   String selectedStatus = 'ALL';
   String errorMessage = '';
+  DateTime? filterStartDate;
+  DateTime? filterEndDate;
+
+  bool withdrawalControlEnabled = true;
+  bool isSavingControl = false;
+  bool isExportingCsv = false;
+  final TextEditingController minWithdrawalController = TextEditingController(text: '1000');
+  final TextEditingController maxWithdrawalController = TextEditingController(text: '500000');
+  final TextEditingController feeController = TextEditingController(text: '0');
 
   final List<String> statuses = const [
     'ALL',
@@ -49,12 +60,132 @@ class _AdminRiderWithdrawalsScreenState
   void initState() {
     super.initState();
     loadWithdrawals();
+    _loadWithdrawalControl();
   }
 
   @override
   void dispose() {
     searchController.dispose();
+    minWithdrawalController.dispose();
+    maxWithdrawalController.dispose();
+    feeController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadWithdrawalControl() async {
+    try {
+      final String token = await getToken();
+      if (token.isEmpty) return;
+      final http.Response res = await http.get(
+        Uri.parse('$baseUrl/admin/rider-withdrawal-control'),
+        headers: {'Accept': 'application/json', 'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 20));
+      if (res.statusCode < 200 || res.statusCode >= 300) return;
+      final Map<String, dynamic> body = decodeResponse(res);
+      final Map<String, dynamic> data = mapFromDynamic(body['data']);
+      if (!mounted) return;
+      setState(() {
+        withdrawalControlEnabled = data['enabled'] != false;
+        if (data['minimumWithdrawal'] != null) {
+          minWithdrawalController.text = number(data['minimumWithdrawal']).toStringAsFixed(0);
+        }
+        if (data['maximumWithdrawal'] != null) {
+          maxWithdrawalController.text = number(data['maximumWithdrawal']).toStringAsFixed(0);
+        }
+        if (data['withdrawalFee'] != null) {
+          feeController.text = number(data['withdrawalFee']).toStringAsFixed(0);
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveWithdrawalControl({bool? overrideEnabled}) async {
+    if (isSavingControl) return;
+    final double? minW = double.tryParse(minWithdrawalController.text.trim());
+    final double? maxW = double.tryParse(maxWithdrawalController.text.trim());
+    final double? fee = double.tryParse(feeController.text.trim());
+    if (minW == null || minW < 0 || maxW == null || maxW < minW || fee == null || fee < 0) {
+      showMessage('Enter valid non-negative minimum, maximum (>= min), and fee amounts.');
+      return;
+    }
+    setState(() => isSavingControl = true);
+    try {
+      final String token = await getToken();
+      final bool nextEnabled = overrideEnabled ?? withdrawalControlEnabled;
+      final http.Response res = await http.patch(
+        Uri.parse('$baseUrl/admin/rider-withdrawal-control'),
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'enabled': nextEnabled,
+          'minimumWithdrawal': minW,
+          'maximumWithdrawal': maxW,
+          'withdrawalFee': fee,
+          'reason': 'Updated from Head Office Rider Withdrawals screen',
+        }),
+      ).timeout(const Duration(seconds: 20));
+      final Map<String, dynamic> body = decodeResponse(res);
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        showMessage(text(body['message'], fallback: 'Unable to save Rider withdrawal settings.'));
+        return;
+      }
+      if (mounted) {
+        setState(() => withdrawalControlEnabled = nextEnabled);
+        showMessage(text(body['message'], fallback: 'Rider withdrawal settings saved.'), isError: false);
+      }
+    } catch (e) {
+      showMessage('Unable to save settings: $e');
+    } finally {
+      if (mounted) setState(() => isSavingControl = false);
+    }
+  }
+
+  Future<void> _pickDateRange() async {
+    final now = DateTime.now();
+    final range = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(now.year - 2),
+      lastDate: now,
+    );
+    if (range == null) return;
+    setState(() {
+      filterStartDate = range.start;
+      filterEndDate = range.end;
+    });
+    loadWithdrawals();
+  }
+
+  Future<void> _exportCsv() async {
+    if (isExportingCsv) return;
+    setState(() => isExportingCsv = true);
+    try {
+      final String token = await getToken();
+      final Map<String, String> qp = <String, String>{};
+      if (selectedStatus != 'ALL') qp['status'] = selectedStatus;
+      if (filterStartDate != null) qp['startDate'] = filterStartDate!.toIso8601String().split('T').first;
+      if (filterEndDate != null) qp['endDate'] = filterEndDate!.toIso8601String().split('T').first;
+      final Uri uri = Uri.parse('$baseUrl/rider/admin/withdrawals/export.csv').replace(queryParameters: qp);
+      final http.Response res = await http.get(
+        uri,
+        headers: {'Authorization': 'Bearer $token', 'Accept': 'text/csv'},
+      ).timeout(const Duration(seconds: 25));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        showMessage('Unable to export CSV report right now.');
+        return;
+      }
+      final String msg = await doc_actions.downloadDeliveryPdfBytes(
+        Uint8List.fromList(res.bodyBytes),
+        'servicepay-rider-withdrawals-${DateTime.now().toIso8601String().split('T').first}.csv',
+      );
+      showMessage(msg, isError: false);
+    } catch (e) {
+      showMessage('Export failed: $e');
+    } finally {
+      if (mounted) setState(() => isExportingCsv = false);
+    }
   }
 
   Map<String, dynamic> mapFromDynamic(
@@ -202,6 +333,12 @@ class _AdminRiderWithdrawalsScreenState
 
       if (search.isNotEmpty) {
         queryParameters['search'] = search;
+      }
+      if (filterStartDate != null) {
+        queryParameters['startDate'] = filterStartDate!.toIso8601String().split('T').first;
+      }
+      if (filterEndDate != null) {
+        queryParameters['endDate'] = filterEndDate!.toIso8601String().split('T').first;
       }
 
       final Uri endpoint = Uri.parse(
@@ -1331,6 +1468,114 @@ class _AdminRiderWithdrawalsScreenState
                             15,
                           ),
                         ),
+                      ),
+                    ),
+                    const SizedBox(
+                      height: 13,
+                    ),
+                    // Head Office Rider Withdrawal Policy Controls & Report Actions
+                    Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(15),
+                        border: Border.all(color: const Color(0xFFDCEEE4)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Rider Withdrawal Controls',
+                                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                                ),
+                              ),
+                              Switch(
+                                value: withdrawalControlEnabled,
+                                activeColor: primaryColor,
+                                onChanged: isSavingControl
+                                    ? null
+                                    : (v) => _saveWithdrawalControl(overrideEnabled: v),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextField(
+                                  controller: minWithdrawalController,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Min (₦)',
+                                    isDense: true,
+                                    border: OutlineInputBorder(),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: maxWithdrawalController,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Max (₦)',
+                                    isDense: true,
+                                    border: OutlineInputBorder(),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: TextField(
+                                  controller: feeController,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Fee (₦)',
+                                    isDense: true,
+                                    border: OutlineInputBorder(),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(backgroundColor: primaryColor),
+                                onPressed: isSavingControl ? null : _saveWithdrawalControl,
+                                icon: const Icon(Icons.save_outlined, size: 16),
+                                label: Text(isSavingControl ? 'Saving...' : 'Save Limits & Fee'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _pickDateRange,
+                                icon: const Icon(Icons.date_range_rounded, size: 16),
+                                label: Text(filterStartDate == null ? 'Filter Date' : 'Date Filtered ✓'),
+                              ),
+                              if (filterStartDate != null)
+                                TextButton(
+                                  onPressed: () {
+                                    setState(() {
+                                      filterStartDate = null;
+                                      filterEndDate = null;
+                                    });
+                                    loadWithdrawals();
+                                  },
+                                  child: const Text('Clear Date'),
+                                ),
+                              OutlinedButton.icon(
+                                onPressed: isExportingCsv ? null : _exportCsv,
+                                icon: const Icon(Icons.download_rounded, size: 16),
+                                label: Text(isExportingCsv ? 'Exporting...' : 'Export CSV'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(

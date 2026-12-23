@@ -85,6 +85,26 @@ class AdminSddeApi {
     return Map<String, dynamic>.from(_decode(res) as Map);
   }
 
+  Future<Map<String, dynamic>> rotateSimDeviceToken(String id) async {
+    final res = await _client.post(_uri('/sim-devices/$id/rotate-token'), headers: await _headers());
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<Map<String, dynamic>> revokeSimDevice(String id, {String reason = ''}) async {
+    final res = await _client.post(
+      _uri('/sim-devices/$id/revoke'),
+      headers: await _headers(),
+      body: jsonEncode(<String, dynamic>{'reason': reason}),
+    );
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<List<Map<String, dynamic>>> getSimDeviceLogs(String id) async {
+    final res = await _client.get(_uri('/sim-devices/$id/logs'), headers: await _headers());
+    final data = _decode(res);
+    return data is List ? data.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList() : <Map<String, dynamic>>[];
+  }
+
   Future<List<Map<String, dynamic>>> getPricing({String mode = 'SANDBOX'}) async {
     final res = await _client.get(_uri('/pricing', <String, String>{'mode': mode}), headers: await _headers());
     final data = _decode(res);

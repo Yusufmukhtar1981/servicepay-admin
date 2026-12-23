@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'admin_sdde_api.dart';
 
 const Color _sddeGreen = Color(0xFF0B6E4F);
@@ -244,7 +245,7 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
                   : () async {
                       setDlg(() => busy = true);
                       try {
-                        await _api.registerSimDevice(<String, dynamic>{
+                        final reg = await _api.registerSimDevice(<String, dynamic>{
                           'mode': _mode,
                           'network': network,
                           'deviceType': deviceType,
@@ -253,7 +254,17 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
                           'endpointUrl': urlCtrl.text.trim(),
                         });
                         if (ctx.mounted) Navigator.pop(ctx, true);
-                        _snack('SIM device registered (disabled by default until approved).');
+                        final device = reg['device'] is Map ? Map<String, dynamic>.from(reg['device'] as Map) : <String, dynamic>{};
+                        final token = (reg['oneTimeDeviceAuthToken'] ?? '').toString();
+                        if (token.isNotEmpty && mounted) {
+                          await _showPairingCredentialsDialog(
+                            deviceCode: (device['deviceCode'] ?? '').toString(),
+                            authToken: token,
+                            label: (device['label'] ?? '').toString(),
+                          );
+                        } else {
+                          _snack('SIM device registered (disabled by default until approved).');
+                        }
                       } catch (e) {
                         setDlg(() => busy = false);
                         _snack(e.toString(), error: true);
@@ -472,7 +483,106 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
     );
   }
 
+  Future<void> _showPairingCredentialsDialog({
+    required String deviceCode,
+    required String authToken,
+    required String label,
+  }) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('One-Time Android Controller Pairing Credentials'),
+        content: SizedBox(
+          width: 460,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'Enter these credentials into the "ServicePay Data Controller" Android app on the authorized company device ($label). The token is shown once.',
+                style: const TextStyle(fontSize: 12.5, color: Colors.black87),
+              ),
+              const SizedBox(height: 12),
+              SelectableText('API Base URL: https://api.servicepay.ng/api/sdde', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
+              const SizedBox(height: 6),
+              SelectableText('Device Code: $deviceCode', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+              const SizedBox(height: 6),
+              SelectableText('Device Auth Token: $authToken', style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5)),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: 'Device Code: $deviceCode\nToken: $authToken\nURL: https://api.servicepay.ng/api/sdde'));
+              _snack('Pairing credentials copied to clipboard.');
+            },
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('Copy Credentials'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openDeviceLogsDialog(Map<String, dynamic> device) async {
+    try {
+      final logs = await _api.getSimDeviceLogs(device['_id'].toString());
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Device Activity Logs — ${device['deviceCode']}'),
+          content: SizedBox(
+            width: 520,
+            height: 360,
+            child: logs.isEmpty
+                ? const Center(child: Text('No device activity logged yet.'))
+                : ListView.separated(
+                    itemCount: logs.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (_, i) {
+                      final l = logs[i];
+                      return ListTile(
+                        dense: true,
+                        title: Text('${l['eventType']} (${l['status'] ?? 'OK'})', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                        subtitle: Text('${l['message'] ?? ''}\n${l['createdAt'] ?? ''}', style: const TextStyle(fontSize: 11.5)),
+                      );
+                    },
+                  ),
+          ),
+          actions: <Widget>[TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+        ),
+      );
+    } catch (e) {
+      _snack(e.toString(), error: true);
+    }
+  }
+
+  Color _deviceStatusColor(String status) {
+    switch (status) {
+      case 'ONLINE':
+        return _sddeGreen;
+      case 'DEGRADED':
+        return Colors.orange.shade800;
+      case 'REVOKED':
+        return Colors.red.shade700;
+      default:
+        return Colors.blueGrey;
+    }
+  }
+
   Widget _buildSimHostingTab() {
+    final int onlineCount = _devices.where((d) => (d['actualConnectionStatus'] ?? d['onlineStatus']) == 'ONLINE').length;
+    final int degradedCount = _devices.where((d) => (d['actualConnectionStatus'] ?? d['onlineStatus']) == 'DEGRADED').length;
+    final int revokedCount = _devices.where((d) => (d['actualConnectionStatus'] ?? d['credentialStatus']) == 'REVOKED').length;
+    final int offlineCount = _devices.length - onlineCount - degradedCount - revokedCount;
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
@@ -480,45 +590,168 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
           padding: const EdgeInsets.all(12),
           margin: const EdgeInsets.only(bottom: 12),
           decoration: BoxDecoration(
-            color: Colors.blueGrey.shade50,
+            color: Colors.amber.shade50,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: Colors.blueGrey.shade200),
+            border: Border.all(color: Colors.amber.shade300),
           ),
           child: const Text(
-            'Future-Ready SIM Hosting Control Center — Execution remains disabled by default until an authorized Android controller, GSM gateway, or cloud SIM Hosting integration is approved by Head Office.',
-            style: TextStyle(fontSize: 12.5),
+            'SIM Hosting & Android Data Controller Device Management — Real data-transfer execution remains strictly DISABLED until an authorized telecom or supplier integration is verified and approved. Sandbox inventory and simulations are isolated from production customer wallets.',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
           ),
         ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
-            onPressed: _openRegisterSimDialog,
-            icon: const Icon(Icons.sim_card_outlined),
-            label: const Text('Register SIM Device'),
-          ),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: <Widget>[
+            _kpiCard('Connected (Online)', '$onlineCount', Icons.wifi_tethering_rounded, color: _sddeGreen),
+            _kpiCard('Degraded Heartbeat', '$degradedCount', Icons.network_check_rounded, color: Colors.orange.shade800),
+            _kpiCard('Offline Devices', '$offlineCount', Icons.portable_wifi_off_rounded, color: Colors.blueGrey),
+            _kpiCard('Revoked Credentials', '$revokedCount', Icons.block_rounded, color: Colors.red.shade700),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: <Widget>[
+            const Expanded(
+              child: Text(
+                'Device Management (Actual Connection Status from Live Heartbeats)',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
+            ),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
+              onPressed: _openRegisterSimDialog,
+              icon: const Icon(Icons.add_to_home_screen_rounded),
+              label: const Text('Register Controller / SIM Device'),
+            ),
+          ],
         ),
         const SizedBox(height: 10),
         if (_devices.isEmpty)
-          const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No SIM Hosting devices registered yet.'))),
+          const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No SIM Hosting or Android Controller devices registered yet.'))),
         for (final d in _devices)
-          Card(
-            child: ListTile(
-              leading: Icon(Icons.sim_card, color: d['onlineStatus'] == 'ONLINE' ? _sddeGreen : Colors.grey),
-              title: Text('${d['label']} (${d['deviceCode']}) — ${d['network']} • ${d['simPhoneMasked']}'),
-              subtitle: Text('Type: ${d['deviceType']} | Status: ${d['onlineStatus']} | Data: ${d['availableDataMb']} MB | Balance: ${_naira(d['simBalanceNgn'])}'),
-              trailing: Switch(
-                value: d['enabled'] == true,
-                onChanged: (v) async {
-                  try {
-                    await _api.updateSimDevice(d['_id'].toString(), <String, dynamic>{'enabled': v});
-                    await _loadAll();
-                  } catch (e) {
-                    _snack(e.toString(), error: true);
-                  }
-                },
-              ),
-            ),
+          Builder(
+            builder: (_) {
+              final String actualStatus = (d['actualConnectionStatus'] ?? d['onlineStatus'] ?? 'OFFLINE').toString();
+              final Color badgeColor = _deviceStatusColor(actualStatus);
+              final String battery = d['batteryLevel'] != null
+                  ? '${d['batteryLevel']}%${d['isCharging'] == true ? ' (Charging)' : ''}'
+                  : 'n/a';
+              final String conn = (d['connectivityType'] ?? 'UNKNOWN').toString();
+              final String operatorName = (d['networkOperator'] ?? '').toString().isNotEmpty
+                  ? '${d['network']} (${d['networkOperator']})'
+                  : '${d['network']}';
+              final String lastHb = d['lastHeartbeatAt'] != null ? d['lastHeartbeatAt'].toString() : 'Never';
+              final bool revoked = d['credentialStatus'] == 'REVOKED';
+
+              return Card(
+                margin: const EdgeInsets.only(bottom: 10),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Icon(
+                            d['deviceType'] == 'ANDROID_CONTROLLER' ? Icons.android_rounded : Icons.sim_card_rounded,
+                            color: badgeColor,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${d['label']} (${d['deviceCode']})',
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5),
+                            ),
+                          ),
+                          Chip(
+                            label: Text(actualStatus, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 11)),
+                            backgroundColor: badgeColor,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          const SizedBox(width: 8),
+                          Switch(
+                            value: d['enabled'] == true,
+                            onChanged: revoked
+                                ? null
+                                : (v) async {
+                                    try {
+                                      await _api.updateSimDevice(d['_id'].toString(), <String, dynamic>{'enabled': v});
+                                      await _loadAll();
+                                    } catch (e) {
+                                      _snack(e.toString(), error: true);
+                                    }
+                                  },
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Type: ${d['deviceType']}  •  Network: $operatorName  •  SIM: ${d['simPhoneMasked']}  •  Real Execution: DISABLED',
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Battery: $battery  •  Internet: $conn  •  Device UID: ${(d['deviceUid'] ?? '').toString().isEmpty ? 'Unpaired' : d['deviceUid']}  •  Model: ${(d['deviceModel'] ?? '').toString().isEmpty ? 'n/a' : d['deviceModel']} (${d['appVersion'] ?? 'n/a'})',
+                        style: const TextStyle(fontSize: 12, color: Colors.black54),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Last Heartbeat: $lastHb  •  Sandbox Simulations: ${d['transactionCount'] ?? 0}  •  Credential: ${d['credentialStatus'] ?? 'ACTIVE'}',
+                        style: const TextStyle(fontSize: 12, color: Colors.black54),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: <Widget>[
+                          OutlinedButton.icon(
+                            onPressed: () => _openDeviceLogsDialog(d),
+                            icon: const Icon(Icons.list_alt_rounded, size: 16),
+                            label: const Text('Activity Logs'),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              try {
+                                final rot = await _api.rotateSimDeviceToken(d['_id'].toString());
+                                await _loadAll();
+                                final tok = (rot['oneTimeDeviceAuthToken'] ?? '').toString();
+                                if (tok.isNotEmpty && mounted) {
+                                  await _showPairingCredentialsDialog(
+                                    deviceCode: (d['deviceCode'] ?? '').toString(),
+                                    authToken: tok,
+                                    label: (d['label'] ?? '').toString(),
+                                  );
+                                }
+                              } catch (e) {
+                                _snack(e.toString(), error: true);
+                              }
+                            },
+                            icon: const Icon(Icons.key_rounded, size: 16),
+                            label: const Text('Rotate Token'),
+                          ),
+                          if (!revoked)
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(foregroundColor: Colors.red.shade700),
+                              onPressed: () async {
+                                try {
+                                  await _api.revokeSimDevice(d['_id'].toString(), reason: 'Revoked from Head Office Device Management');
+                                  _snack('Device credentials revoked for ${d['deviceCode']}.');
+                                  await _loadAll();
+                                } catch (e) {
+                                  _snack(e.toString(), error: true);
+                                }
+                              },
+                              icon: const Icon(Icons.block_rounded, size: 16),
+                              label: const Text('Revoke Credentials'),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
       ],
     );

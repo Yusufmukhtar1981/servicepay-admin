@@ -192,17 +192,18 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
 
   Future<void> _openRegisterSimDialog() async {
     String network = 'MTN';
-    String deviceType = 'CLOUD_SIM_HOSTING';
+    String deviceType = 'ANDROID_CONTROLLER';
     final labelCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
     final urlCtrl = TextEditingController();
     bool busy = false;
 
-    final ok = await showDialog<bool>(
+    final reg = await showDialog<Map<String, dynamic>>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDlg) => AlertDialog(
-          title: const Text('Register Future-Ready SIM Hosting Device'),
+          title: const Text('Register Controller / SIM Hosting Device'),
           content: SizedBox(
             width: 440,
             child: SingleChildScrollView(
@@ -237,7 +238,7 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
             ),
           ),
           actions: <Widget>[
-            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, null), child: const Text('Cancel')),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
               onPressed: busy
@@ -245,7 +246,7 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
                   : () async {
                       setDlg(() => busy = true);
                       try {
-                        final reg = await _api.registerSimDevice(<String, dynamic>{
+                        final result = await _api.registerSimDevice(<String, dynamic>{
                           'mode': _mode,
                           'network': network,
                           'deviceType': deviceType,
@@ -253,18 +254,7 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
                           'simPhone': phoneCtrl.text.trim(),
                           'endpointUrl': urlCtrl.text.trim(),
                         });
-                        if (ctx.mounted) Navigator.pop(ctx, true);
-                        final device = reg['device'] is Map ? Map<String, dynamic>.from(reg['device'] as Map) : <String, dynamic>{};
-                        final token = (reg['oneTimeDeviceAuthToken'] ?? '').toString();
-                        if (token.isNotEmpty && mounted) {
-                          await _showPairingCredentialsDialog(
-                            deviceCode: (device['deviceCode'] ?? '').toString(),
-                            authToken: token,
-                            label: (device['label'] ?? '').toString(),
-                          );
-                        } else {
-                          _snack('SIM device registered (disabled by default until approved).');
-                        }
+                        if (ctx.mounted) Navigator.pop(ctx, result);
                       } catch (e) {
                         setDlg(() => busy = false);
                         _snack(e.toString(), error: true);
@@ -276,7 +266,29 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
         ),
       ),
     );
-    if (ok == true) await _loadAll();
+
+    if (reg == null || !mounted) return;
+
+    final Map<String, dynamic> creds =
+        reg['pairingCredentials'] is Map ? Map<String, dynamic>.from(reg['pairingCredentials'] as Map) : <String, dynamic>{};
+    final Map<String, dynamic> device =
+        reg['device'] is Map ? Map<String, dynamic>.from(reg['device'] as Map) : <String, dynamic>{};
+    final String deviceCode = (creds['deviceCode'] ?? device['deviceCode'] ?? '').toString();
+    final String authToken = (creds['oneTimeDeviceAuthToken'] ?? reg['oneTimeDeviceAuthToken'] ?? '').toString();
+    final String label = (creds['deviceLabel'] ?? device['label'] ?? '').toString();
+    final String apiBaseUrl = (creds['apiBaseUrl'] ?? 'https://api.servicepay.ng/api/sdde').toString();
+
+    if (deviceCode.isNotEmpty && authToken.isNotEmpty) {
+      await _showPairingCredentialsDialog(
+        deviceCode: deviceCode,
+        authToken: authToken,
+        label: label,
+        apiBaseUrl: apiBaseUrl,
+      );
+    } else {
+      _snack('Device registered, but pairing token was not returned. Use "Generate New Pairing Token".', error: true);
+    }
+    if (mounted) await _loadAll();
   }
 
   Future<void> _openSandboxSimDialog() async {
@@ -483,47 +495,105 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
     );
   }
 
+  Widget _copyableCredentialRow(String fieldLabel, String value, {bool monospace = false}) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(fieldLabel, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.black54)),
+                const SizedBox(height: 3),
+                SelectableText(
+                  value,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: monospace ? 'monospace' : null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: value));
+              _snack('$fieldLabel copied.');
+            },
+            icon: const Icon(Icons.copy_rounded, size: 15),
+            label: const Text('Copy'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _showPairingCredentialsDialog({
     required String deviceCode,
     required String authToken,
     required String label,
+    String apiBaseUrl = 'https://api.servicepay.ng/api/sdde',
   }) async {
     await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('One-Time Android Controller Pairing Credentials'),
+        title: const Text('Android Controller Pairing Credentials'),
         content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                'Enter these credentials into the "ServicePay Data Controller" Android app on the authorized company device ($label). The token is shown once.',
-                style: const TextStyle(fontSize: 12.5, color: Colors.black87),
-              ),
-              const SizedBox(height: 12),
-              SelectableText('API Base URL: https://api.servicepay.ng/api/sdde', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5)),
-              const SizedBox(height: 6),
-              SelectableText('Device Code: $deviceCode', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-              const SizedBox(height: 6),
-              SelectableText('Device Auth Token: $authToken', style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5)),
-            ],
+          width: 500,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  margin: const EdgeInsets.only(bottom: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.amber.shade300),
+                  ),
+                  child: const Text(
+                    'Enter these credentials into the "ServicePay Data Controller" Android app on the authorized company device. The secret pairing token is shown ONCE — you can always copy the Device Code or generate a new pairing token later.',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                _copyableCredentialRow('Device Label', label),
+                _copyableCredentialRow('Device Code', deviceCode, monospace: true),
+                _copyableCredentialRow('One-Time Device Auth Token', authToken, monospace: true),
+                _copyableCredentialRow('API Base URL', apiBaseUrl, monospace: true),
+              ],
+            ),
           ),
         ),
         actions: <Widget>[
           TextButton.icon(
             onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: 'Device Code: $deviceCode\nToken: $authToken\nURL: https://api.servicepay.ng/api/sdde'));
-              _snack('Pairing credentials copied to clipboard.');
+              await Clipboard.setData(
+                ClipboardData(
+                  text: 'Device Label: $label\nDevice Code: $deviceCode\nDevice Auth Token: $authToken\nAPI Base URL: $apiBaseUrl',
+                ),
+              );
+              _snack('All pairing credentials copied.');
             },
-            icon: const Icon(Icons.copy_rounded, size: 16),
-            label: const Text('Copy Credentials'),
+            icon: const Icon(Icons.copy_all_rounded, size: 17),
+            label: const Text('Copy All'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Done'),
+            child: const Text('I Have Saved These Credentials'),
           ),
         ],
       ),
@@ -706,21 +776,37 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
                         runSpacing: 6,
                         children: <Widget>[
                           OutlinedButton.icon(
+                            onPressed: () async {
+                              final code = (d['deviceCode'] ?? '').toString();
+                              await Clipboard.setData(ClipboardData(text: code));
+                              _snack('Device Code ($code) copied.');
+                            },
+                            icon: const Icon(Icons.copy_rounded, size: 16),
+                            label: Text('Copy Device Code (${d['deviceCode']})'),
+                          ),
+                          OutlinedButton.icon(
                             onPressed: () => _openDeviceLogsDialog(d),
                             icon: const Icon(Icons.list_alt_rounded, size: 16),
                             label: const Text('Activity Logs'),
                           ),
-                          OutlinedButton.icon(
+                          ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
                             onPressed: () async {
                               try {
                                 final rot = await _api.rotateSimDeviceToken(d['_id'].toString());
                                 await _loadAll();
-                                final tok = (rot['oneTimeDeviceAuthToken'] ?? '').toString();
+                                final Map<String, dynamic> creds = rot['pairingCredentials'] is Map
+                                    ? Map<String, dynamic>.from(rot['pairingCredentials'] as Map)
+                                    : <String, dynamic>{};
+                                final String tok = (creds['oneTimeDeviceAuthToken'] ?? rot['oneTimeDeviceAuthToken'] ?? '').toString();
+                                final String code = (creds['deviceCode'] ?? d['deviceCode'] ?? '').toString();
+                                final String apiUrl = (creds['apiBaseUrl'] ?? 'https://api.servicepay.ng/api/sdde').toString();
                                 if (tok.isNotEmpty && mounted) {
                                   await _showPairingCredentialsDialog(
-                                    deviceCode: (d['deviceCode'] ?? '').toString(),
+                                    deviceCode: code,
                                     authToken: tok,
-                                    label: (d['label'] ?? '').toString(),
+                                    label: (creds['deviceLabel'] ?? d['label'] ?? '').toString(),
+                                    apiBaseUrl: apiUrl,
                                   );
                                 }
                               } catch (e) {
@@ -728,7 +814,7 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
                               }
                             },
                             icon: const Icon(Icons.key_rounded, size: 16),
-                            label: const Text('Rotate Token'),
+                            label: const Text('Generate New Pairing Token'),
                           ),
                           if (!revoked)
                             OutlinedButton.icon(

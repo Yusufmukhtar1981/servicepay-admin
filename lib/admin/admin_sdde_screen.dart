@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'admin_sdde_api.dart';
+import 'admin_sdde_real_lab.dart';
 
 const Color _sddeGreen = Color(0xFF0B6E4F);
 const Color _sddeDark = Color(0xFF073B2A);
@@ -38,7 +39,7 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
   void initState() {
     super.initState();
     _api = widget.api ?? AdminSddeApi();
-    _tabs = TabController(length: 7, vsync: this);
+    _tabs = TabController(length: 9, vsync: this);
     _loadAll();
   }
 
@@ -1384,6 +1385,8 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
           unselectedLabelColor: Colors.white70,
           tabs: const <Tab>[
             Tab(text: 'Overview'),
+            Tab(text: 'Real Transfer Lab'),
+            Tab(text: 'Real Test Inventory'),
             Tab(text: 'Inventory'),
             Tab(text: 'SIM Hosting'),
             Tab(text: 'Smart Routing'),
@@ -1420,6 +1423,8 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
                     controller: _tabs,
                     children: <Widget>[
                       _buildOverviewTab(),
+                      SddeRealLabTab(api: _api),
+                      SddeRealLabTab(api: _api, inventorySection: true),
                       _buildInventoryTab(),
                       _buildSimHostingTab(),
                       _buildRoutingTab(),

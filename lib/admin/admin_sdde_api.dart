@@ -172,4 +172,46 @@ class AdminSddeApi {
     final data = _decode(res);
     return data is List ? data.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList() : <Map<String, dynamic>>[];
   }
+
+  // ---------- Real Transfer Lab ----------
+  Future<Map<String, dynamic>> getRealLab() async {
+    final res = await _client.get(_uri('/real-lab'), headers: await _headers());
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<void> updateRealLabControls(Map<String, dynamic> patch) async {
+    _decode(await _client.patch(_uri('/real-lab/controls'), headers: await _headers(), body: jsonEncode(patch)));
+  }
+
+  Future<void> addRealRecipient(String label, String phone) async {
+    _decode(await _client.post(_uri('/real-lab/recipients'),
+        headers: await _headers(), body: jsonEncode(<String, String>{'label': label, 'phone': phone})));
+  }
+
+  Future<void> removeRealRecipient(String id) async {
+    _decode(await _client.delete(_uri('/real-lab/recipients/$id'), headers: await _headers()));
+  }
+
+  Future<void> saveRealInventory(Map<String, dynamic> payload) async {
+    _decode(await _client.put(_uri('/real-lab/inventory'), headers: await _headers(), body: jsonEncode(payload)));
+  }
+
+  Future<Map<String, dynamic>> createRealTransfer(Map<String, dynamic> payload) async {
+    final res = await _client.post(_uri('/real-lab/transfers'), headers: await _headers(), body: jsonEncode(payload));
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<void> cancelRealTransfer(String id) async {
+    _decode(await _client.post(_uri('/real-lab/transfers/$id/cancel'), headers: await _headers()));
+  }
+
+  Future<void> resolveRealTransfer(String id, Map<String, dynamic> payload) async {
+    _decode(await _client.post(_uri('/real-lab/transfers/$id/resolve'),
+        headers: await _headers(), body: jsonEncode(payload)));
+  }
+
+  Future<String> getRealEvidence(String id) async {
+    final res = await _client.get(_uri('/real-lab/transfers/$id/evidence'), headers: await _headers());
+    return '${(_decode(res) as Map)['jpegBase64'] ?? ''}';
+  }
 }

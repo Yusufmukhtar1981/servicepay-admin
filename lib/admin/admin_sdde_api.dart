@@ -116,6 +116,11 @@ class AdminSddeApi {
     return Map<String, dynamic>.from(_decode(res) as Map);
   }
 
+  Future<Map<String, dynamic>> updatePricingStatus(String id, Map<String, dynamic> patch) async {
+    final res = await _client.patch(_uri('/pricing/$id'), headers: await _headers(), body: jsonEncode(patch));
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
   Future<Map<String, dynamic>> getProfitReport({String mode = 'SANDBOX', String period = 'monthly'}) async {
     final res = await _client.get(
       _uri('/profit-report', <String, String>{'mode': mode, 'period': period}),

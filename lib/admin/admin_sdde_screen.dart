@@ -19,6 +19,9 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
 
   String _mode = 'SANDBOX';
   String _profitPeriod = 'monthly';
+  String _txFilterProvider = 'ALL';
+  String _txFilterStatus = 'ALL';
+  String _txFilterNetwork = 'ALL';
   bool _loading = true;
   String _error = '';
 
@@ -294,6 +297,11 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
   Future<void> _openSandboxSimDialog() async {
     String network = 'MTN';
     String outcome = 'SUCCESS';
+    final settings = _overview['settings'] as Map? ?? const <String, dynamic>{};
+    String sandboxRoute = (settings['sandboxExecutionRoute'] ?? 'SERVICEPAY_DIRECT_INVENTORY').toString();
+    if (!const <String>['SERVICEPAY_DIRECT_INVENTORY', 'TELECOM_ABODE', 'VTUGATE'].contains(sandboxRoute)) {
+      sandboxRoute = 'SERVICEPAY_DIRECT_INVENTORY';
+    }
     final phoneCtrl = TextEditingController(text: '08030001234');
     final planCtrl = TextEditingController(text: 'MTN_1GB_SME');
     bool busy = false;
@@ -304,38 +312,54 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
         builder: (ctx, setDlg) => AlertDialog(
           title: const Text('Sandbox Data Vending Simulator'),
           content: SizedBox(
-            width: 440,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                const Text(
-                  'Simulates routing, atomic inventory reservation, and provider responses with ZERO real wallet debits or telecom delivery.',
-                  style: TextStyle(fontSize: 12.5, color: Colors.black54),
-                ),
-                const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
-                  // ignore: deprecated_member_use
-                  value: network,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Network'),
-                  items: const <String>['MTN', 'AIRTEL', 'GLO', '9MOBILE']
-                      .map((n) => DropdownMenuItem(value: n, child: Text(n)))
-                      .toList(),
-                  onChanged: (v) => setDlg(() => network = v ?? network),
-                ),
-                TextField(controller: planCtrl, decoration: const InputDecoration(labelText: 'Plan Code')),
-                TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Test Recipient Phone')),
-                DropdownButtonFormField<String>(
-                  // ignore: deprecated_member_use
-                  value: outcome,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Simulated Provider Outcome'),
-                  items: const <String>['SUCCESS', 'DEFINITIVE_FAILURE', 'TIMEOUT', 'PENDING']
-                      .map((o) => DropdownMenuItem(value: o, child: Text(o)))
-                      .toList(),
-                  onChanged: (v) => setDlg(() => outcome = v ?? outcome),
-                ),
-              ],
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Text(
+                    'Simulates routing, atomic direct inventory reservation/consumption, and provider outcomes with ZERO real wallet debits or telecom delivery.',
+                    style: TextStyle(fontSize: 12.5, color: Colors.black54),
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    // ignore: deprecated_member_use
+                    value: sandboxRoute,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Sandbox Execution Route'),
+                    items: const <MapEntry<String, String>>[
+                      MapEntry('SERVICEPAY_DIRECT_INVENTORY', 'SERVICEPAY_DIRECT_INVENTORY (Atomic Direct Pool)'),
+                      MapEntry('TELECOM_ABODE', 'TELECOM_ABODE (Simulated External Provider)'),
+                      MapEntry('VTUGATE', 'VTUGATE (Simulated External Provider)'),
+                    ]
+                        .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+                        .toList(),
+                    onChanged: (v) => setDlg(() => sandboxRoute = v ?? sandboxRoute),
+                  ),
+                  DropdownButtonFormField<String>(
+                    // ignore: deprecated_member_use
+                    value: network,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Network'),
+                    items: const <String>['MTN', 'AIRTEL', 'GLO', '9MOBILE']
+                        .map((n) => DropdownMenuItem(value: n, child: Text(n)))
+                        .toList(),
+                    onChanged: (v) => setDlg(() => network = v ?? network),
+                  ),
+                  TextField(controller: planCtrl, decoration: const InputDecoration(labelText: 'Plan Code')),
+                  TextField(controller: phoneCtrl, decoration: const InputDecoration(labelText: 'Test Recipient Phone')),
+                  DropdownButtonFormField<String>(
+                    // ignore: deprecated_member_use
+                    value: outcome,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Simulated Provider Outcome'),
+                    items: const <String>['SUCCESS', 'DEFINITIVE_FAILURE', 'TIMEOUT', 'PENDING']
+                        .map((o) => DropdownMenuItem(value: o, child: Text(o)))
+                        .toList(),
+                    onChanged: (v) => setDlg(() => outcome = v ?? outcome),
+                  ),
+                ],
+              ),
             ),
           ),
           actions: <Widget>[
@@ -352,7 +376,8 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
                           'planCode': planCtrl.text.trim(),
                           'recipientPhone': phoneCtrl.text.trim(),
                           'volumeMb': 1024,
-                          'requireInventoryStrict': false,
+                          'sandboxRoute': sandboxRoute,
+                          'requireInventoryStrict': sandboxRoute == 'SERVICEPAY_DIRECT_INVENTORY',
                           'simulatedOutcome': outcome,
                           'idempotencyKey': 'sbx-${DateTime.now().millisecondsSinceEpoch}',
                         });
@@ -398,31 +423,110 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
   Widget _buildOverviewTab() {
     final kpis = _overview['kpis'] as Map? ?? const <String, dynamic>{};
     final providers = _overview['providerAvailability'] as Map? ?? const <String, dynamic>{};
+    final providerPerf = _overview['providerPerformance'] as List? ?? const <dynamic>[];
+    final invUtil = _overview['inventoryUtilization'] as List? ?? const <dynamic>[];
     final alerts = _overview['lowInventoryAlerts'] as List? ?? const <dynamic>[];
+    final bool isSandbox = _mode == 'SANDBOX';
+    final String revTitle = isSandbox ? 'Simulated Sales Revenue' : 'Actual Production Revenue';
+    final String profitTitle = isSandbox ? 'Simulated Gross Profit' : 'Actual Gross Profit';
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
+        Container(
+          padding: const EdgeInsets.all(12),
+          margin: const EdgeInsets.only(bottom: 14),
+          decoration: BoxDecoration(
+            color: isSandbox ? Colors.amber.shade50 : Colors.green.shade50,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: isSandbox ? Colors.amber.shade300 : _sddeGreen),
+          ),
+          child: Text(
+            isSandbox
+                ? 'SANDBOX SIMULATION MODE — All revenue, costs, and Simulated Gross Profit below are strictly isolated from customer wallets, production inventory, provider balances, and live financial reports.'
+                : 'PRODUCTION MODE — Live Telecom Abode & VTUGATE routing remains protected; real direct data execution requires verified supplier approval.',
+            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+          ),
+        ),
         Wrap(
           spacing: 10,
           runSpacing: 10,
           children: <Widget>[
-            _kpiCard('Available Data Inventory', '${kpis['totalAvailableInventoryGb'] ?? 0} GB', Icons.inventory_2_outlined),
-            _kpiCard('Data Sold Today', '${kpis['totalDataSoldTodayGb'] ?? 0} GB', Icons.today_outlined),
-            _kpiCard('Data Sold This Month', '${kpis['totalDataSoldMonthGb'] ?? 0} GB', Icons.calendar_month_outlined),
-            _kpiCard('Inventory Purchase Cost', _naira(kpis['totalInventoryPurchaseCost']), Icons.account_balance_wallet_outlined),
-            _kpiCard('Total Sales Revenue', _naira(kpis['totalSalesRevenue']), Icons.payments_outlined),
-            _kpiCard('Actual Gross Profit', _naira(kpis['grossProfit']), Icons.trending_up_rounded),
+            _kpiCard('Available Direct Inventory', '${kpis['totalAvailableInventoryGb'] ?? 0} GB', Icons.inventory_2_outlined),
+            _kpiCard('Reserved Inventory', '${kpis['totalReservedInventoryGb'] ?? 0} GB', Icons.lock_clock_outlined, color: Colors.orange.shade800),
+            _kpiCard('Consumed Inventory', '${kpis['totalConsumedInventoryGb'] ?? 0} GB', Icons.data_usage_rounded, color: _sddeDark),
+            _kpiCard(revTitle, _naira(kpis['totalSalesRevenue']), Icons.payments_outlined),
+            _kpiCard(isSandbox ? 'Simulated Fulfillment Cost' : 'Fulfillment Cost', _naira(kpis['totalFulfillmentCost']), Icons.account_balance_wallet_outlined),
+            _kpiCard(profitTitle, _naira(kpis['grossProfit']), Icons.trending_up_rounded),
             _kpiCard('Successful Transactions', '${kpis['successfulTransactions'] ?? 0}', Icons.check_circle_outline),
             _kpiCard('Pending / Ambiguous', '${kpis['pendingTransactions'] ?? 0}', Icons.hourglass_top_rounded, color: Colors.orange.shade800),
             _kpiCard('Failed Transactions', '${kpis['failedTransactions'] ?? 0}', Icons.error_outline, color: Colors.red.shade700),
             _kpiCard('Refunded Transactions', '${kpis['refundedTransactions'] ?? 0}', Icons.replay_rounded, color: Colors.blueGrey),
             _kpiCard('Success Rate', '${kpis['transactionSuccessRate'] ?? 0}%', Icons.verified_outlined),
             _kpiCard('Avg Processing Time', '${kpis['averageProcessingTimeMs'] ?? 0} ms', Icons.speed_rounded),
-            _kpiCard('Connected SIM Devices', '${kpis['connectedDevicesCount'] ?? 0} / ${kpis['totalDevicesCount'] ?? 0}', Icons.sim_card_outlined),
+            _kpiCard('Connected Devices', '${kpis['connectedDevicesCount'] ?? 0} / ${kpis['totalDevicesCount'] ?? 0}', Icons.android_rounded),
             _kpiCard('Low Inventory Alerts', '${kpis['lowInventoryAlertsCount'] ?? 0}', Icons.warning_amber_rounded, color: Colors.amber.shade800),
           ],
         ),
+        if (invUtil.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 18),
+          const Text('Inventory Utilization', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          for (final item in invUtil)
+            Builder(
+              builder: (_) {
+                final m = item is Map ? item : const <String, dynamic>{};
+                final double pct = ((num.tryParse('${m['utilizationPercent'] ?? 0}') ?? 0).toDouble() / 100.0).clamp(0.0, 1.0);
+                return Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: <Widget>[
+                            Text('${m['network']} ${m['category']} — ${m['supplierName']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text('${m['utilizationPercent'] ?? 0}% used', style: const TextStyle(fontWeight: FontWeight.w700, color: _sddeGreen)),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        LinearProgressIndicator(value: pct, minHeight: 8, color: _sddeGreen, backgroundColor: Colors.grey.shade200),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Available: ${m['availableQuantity']} ${m['unit']}  •  Reserved: ${m['reservedQuantity']} ${m['unit']}  •  Consumed: ${m['consumedQuantity']} ${m['unit']}  •  Total: ${m['totalQuantity']} ${m['unit']}',
+                          style: const TextStyle(fontSize: 12, color: Colors.black54),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+        if (providerPerf.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 18),
+          const Text('Provider Performance Breakdown', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          for (final p in providerPerf)
+            Builder(
+              builder: (_) {
+                final m = p is Map ? p : const <String, dynamic>{};
+                return Card(
+                  child: ListTile(
+                    leading: Icon(
+                      m['provider'] == 'SERVICEPAY_DIRECT_INVENTORY' ? Icons.inventory_rounded : Icons.hub_outlined,
+                      color: _sddeGreen,
+                    ),
+                    title: Text('${m['provider']} — ${m['transactions']} txns (${m['successRate']}% success)', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text(
+                      '$revTitle: ${_naira(m['revenue'])}  •  Cost: ${_naira(m['cost'])}  •  $profitTitle: ${_naira(m['grossProfit'])}  •  Avg: ${m['avgLatencyMs']}ms',
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
         const SizedBox(height: 18),
         const Text('Provider Availability & Health', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
@@ -846,14 +950,63 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
   Widget _buildRoutingTab() {
     final settings = _overview['settings'] as Map? ?? const <String, dynamic>{};
     final routing = settings['networkRouting'] as Map? ?? const <String, dynamic>{};
+    final String selectedSandboxRoute = (settings['sandboxExecutionRoute'] ?? 'SERVICEPAY_DIRECT_INVENTORY').toString();
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
+        Card(
+          color: Colors.green.shade50,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text('Sandbox Execution Route (Head Office Controlled)', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 4),
+                const Text(
+                  'Choose which provider handles Sandbox simulations (including Android Controller simulations). Selecting SERVICEPAY_DIRECT_INVENTORY enforces atomic inventory reservation and consumption. Production Telecom Abode & VTUGATE routing remains untouched.',
+                  style: TextStyle(fontSize: 12.5, color: Colors.black87),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  // ignore: deprecated_member_use
+                  value: const <String>['SERVICEPAY_DIRECT_INVENTORY', 'TELECOM_ABODE', 'VTUGATE', 'AUTO_ROUTING'].contains(selectedSandboxRoute)
+                      ? selectedSandboxRoute
+                      : 'SERVICEPAY_DIRECT_INVENTORY',
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Active Sandbox Execution Route',
+                    filled: true,
+                    fillColor: Colors.white,
+                  ),
+                  items: const <MapEntry<String, String>>[
+                    MapEntry('SERVICEPAY_DIRECT_INVENTORY', 'SERVICEPAY_DIRECT_INVENTORY — Atomic Direct Inventory Pool'),
+                    MapEntry('TELECOM_ABODE', 'TELECOM_ABODE — Simulated External Provider'),
+                    MapEntry('VTUGATE', 'VTUGATE — Simulated External Provider'),
+                    MapEntry('AUTO_ROUTING', 'AUTO_ROUTING — Use Per-Network Routing Table'),
+                  ].map((e) => DropdownMenuItem(value: e.key, child: Text(e.value))).toList(),
+                  onChanged: (v) async {
+                    if (v == null) return;
+                    try {
+                      await _api.updateSettings(<String, dynamic>{'sandboxExecutionRoute': v});
+                      _snack('Sandbox execution route updated to $v.');
+                      await _loadAll();
+                    } catch (e) {
+                      _snack(e.toString(), error: true);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
         const Text(
-          'Smart Data Routing Engine (Existing live Telecom Abode & VTUGATE routing remains untouched while liveRoutingEnabled = false)',
+          'Per-Network Routing Table (Live Telecom Abode & VTUGATE production routing remains untouched while liveRoutingEnabled = false)',
           style: TextStyle(fontSize: 13, color: Colors.black54),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 8),
         for (final net in const <String>['MTN', 'AIRTEL', 'GLO', '9MOBILE'])
           Builder(
             builder: (_) {
@@ -872,8 +1025,116 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
     );
   }
 
+  Future<void> _openPricingRuleDialog({Map<String, dynamic>? existing}) async {
+    String network = (existing?['network'] ?? 'MTN').toString();
+    String category = (existing?['category'] ?? 'SME').toString();
+    final planCodeCtrl = TextEditingController(text: (existing?['planCode'] ?? 'MTN_1GB_SME').toString());
+    final planNameCtrl = TextEditingController(text: (existing?['planName'] ?? 'MTN 1GB SME').toString());
+    final supplierCtrl = TextEditingController(text: (existing?['supplierName'] ?? 'ServicePay Direct Inventory').toString());
+    final volCtrl = TextEditingController(text: (existing?['volumeMb'] ?? 1024).toString());
+    final costCtrl = TextEditingController(text: (existing?['costPrice'] ?? 250).toString());
+    final sellCtrl = TextEditingController(text: (existing?['sellingPriceNormal'] ?? 300).toString());
+    final aggCtrl = TextEditingController(text: (existing?['sellingPriceAggregator'] ?? 290).toString());
+    final merchCtrl = TextEditingController(text: (existing?['sellingPriceMerchant'] ?? 285).toString());
+    final resCtrl = TextEditingController(text: (existing?['sellingPriceReseller'] ?? 280).toString());
+    bool active = existing?['active'] != false;
+    bool busy = false;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          title: Text(existing == null ? 'Create SDDE Pricing Rule' : 'Edit SDDE Pricing Rule'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  DropdownButtonFormField<String>(
+                    // ignore: deprecated_member_use
+                    value: network,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Network'),
+                    items: const <String>['MTN', 'AIRTEL', 'GLO', '9MOBILE']
+                        .map((n) => DropdownMenuItem(value: n, child: Text(n)))
+                        .toList(),
+                    onChanged: (v) => setDlg(() => network = v ?? network),
+                  ),
+                  DropdownButtonFormField<String>(
+                    // ignore: deprecated_member_use
+                    value: category,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Category'),
+                    items: const <String>['SME', 'CORPORATE_GIFTING', 'DIRECT_DATA', 'OTHER']
+                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                        .toList(),
+                    onChanged: (v) => setDlg(() => category = v ?? category),
+                  ),
+                  TextField(controller: planCodeCtrl, decoration: const InputDecoration(labelText: 'Plan Code *')),
+                  TextField(controller: planNameCtrl, decoration: const InputDecoration(labelText: 'Plan Name *')),
+                  TextField(controller: supplierCtrl, decoration: const InputDecoration(labelText: 'Authorized Supplier')),
+                  TextField(controller: volCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Volume (MB, e.g. 1024 = 1GB)')),
+                  TextField(controller: costCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Purchase Cost (₦)')),
+                  TextField(controller: sellCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Normal Selling Price (₦)')),
+                  TextField(controller: aggCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Aggregator Price (₦)')),
+                  TextField(controller: merchCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Merchant Price (₦)')),
+                  TextField(controller: resCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Reseller Price (₦)')),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Rule Enabled'),
+                    value: active,
+                    onChanged: (v) => setDlg(() => active = v),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(onPressed: busy ? null : () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setDlg(() => busy = true);
+                      try {
+                        await _api.upsertPricing(<String, dynamic>{
+                          'mode': _mode,
+                          'network': network,
+                          'category': category,
+                          'planCode': planCodeCtrl.text.trim(),
+                          'planName': planNameCtrl.text.trim(),
+                          'supplierName': supplierCtrl.text.trim(),
+                          'volumeMb': num.tryParse(volCtrl.text.trim()) ?? 1024,
+                          'costPrice': num.tryParse(costCtrl.text.trim()) ?? 0,
+                          'sellingPriceNormal': num.tryParse(sellCtrl.text.trim()) ?? 0,
+                          'sellingPriceAggregator': num.tryParse(aggCtrl.text.trim()) ?? 0,
+                          'sellingPriceMerchant': num.tryParse(merchCtrl.text.trim()) ?? 0,
+                          'sellingPriceReseller': num.tryParse(resCtrl.text.trim()) ?? 0,
+                          'active': active,
+                        });
+                        if (ctx.mounted) Navigator.pop(ctx, true);
+                        _snack('Pricing rule saved.');
+                      } catch (e) {
+                        setDlg(() => busy = false);
+                        _snack(e.toString(), error: true);
+                      }
+                    },
+              child: Text(busy ? 'Saving...' : 'Save Pricing Rule'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) await _loadAll();
+  }
+
   Widget _buildPricingTab() {
     final totals = _profitReport['totals'] as Map? ?? const <String, dynamic>{};
+    final bool isSandbox = _mode == 'SANDBOX';
+    final String profitLabel = isSandbox ? 'Simulated Gross Profit' : 'Actual Gross Profit';
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
@@ -881,8 +1142,8 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
           children: <Widget>[
             Expanded(
               child: Text(
-                'Actual Gross Profit ($_profitPeriod) — Revenue: ${_naira(totals['revenue'])} | Cost: ${_naira(totals['cost'])} | Profit: ${_naira(totals['grossProfit'])} (Commissions remain disabled)',
-                style: const TextStyle(fontWeight: FontWeight.w600),
+                '$profitLabel ($_profitPeriod) — ${isSandbox ? 'Simulated Revenue' : 'Revenue'}: ${_naira(totals['revenue'])} | Cost: ${_naira(totals['cost'])} | $profitLabel: ${_naira(totals['grossProfit'])} (Commissions remain disabled)',
+                style: const TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
             DropdownButton<String>(
@@ -896,32 +1157,79 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
                 await _loadAll();
               },
             ),
+            const SizedBox(width: 10),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(backgroundColor: _sddeGreen, foregroundColor: Colors.white),
+              onPressed: () => _openPricingRuleDialog(),
+              icon: const Icon(Icons.add),
+              label: const Text('Add Pricing Rule'),
+            ),
           ],
         ),
         const SizedBox(height: 12),
         if (_pricing.isEmpty)
           const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No SDDE pricing rules configured in this mode yet.'))),
         for (final r in _pricing)
-          Card(
-            child: ListTile(
-              title: Text('${r['network']} • ${r['planName']} (${r['planCode']})'),
-              subtitle: Text(
-                'Cost: ${_naira(r['costPrice'])} | Normal: ${_naira(r['sellingPriceNormal'])} | Aggregator: ${_naira(r['sellingPriceAggregator'])} | Merchant: ${_naira(r['sellingPriceMerchant'])} | Reseller: ${_naira(r['sellingPriceReseller'])}',
-              ),
-            ),
+          Builder(
+            builder: (_) {
+              final double cost = (num.tryParse('${r['costPrice'] ?? 0}') ?? 0).toDouble();
+              final double sell = (num.tryParse('${r['sellingPriceNormal'] ?? 0}') ?? 0).toDouble();
+              final double volGb = ((num.tryParse('${r['volumeMb'] ?? 1024}') ?? 1024).toDouble() / 1024.0).clamp(0.001, 10000);
+              final double profitPerGb = (num.tryParse('${r['profitPerGb'] ?? ((sell - cost) / volGb)}') ?? 0).toDouble();
+              final double marginPct = (num.tryParse('${r['profitMarginPercent'] ?? (sell > 0 ? ((sell - cost) / sell) * 100 : 0)}') ?? 0).toDouble();
+              return Card(
+                child: ListTile(
+                  title: Text('${r['network']} • ${r['planName']} (${r['planCode']}) — ${r['supplierName'] ?? 'Direct Inventory'}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(
+                    'Purchase Cost: ${_naira(cost)}  |  Selling Price: ${_naira(sell)}  |  Profit/GB: ${_naira(profitPerGb)}  |  Margin: ${marginPct.toStringAsFixed(1)}%\nAggregator: ${_naira(r['sellingPriceAggregator'])}  •  Merchant: ${_naira(r['sellingPriceMerchant'])}  •  Reseller: ${_naira(r['sellingPriceReseller'])}',
+                  ),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      IconButton(
+                        tooltip: 'Edit Pricing Rule',
+                        icon: const Icon(Icons.edit_outlined),
+                        onPressed: () => _openPricingRuleDialog(existing: r),
+                      ),
+                      Switch(
+                        value: r['active'] != false,
+                        onChanged: (v) async {
+                          try {
+                            await _api.updatePricingStatus(r['_id'].toString(), <String, dynamic>{'active': v});
+                            await _loadAll();
+                          } catch (e) {
+                            _snack(e.toString(), error: true);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
       ],
     );
   }
 
   Widget _buildTransactionsTab() {
+    final filtered = _transactions.where((tx) {
+      if (_txFilterProvider != 'ALL' && (tx['providerUsed'] ?? '').toString() != _txFilterProvider) return false;
+      if (_txFilterStatus != 'ALL' && (tx['status'] ?? '').toString() != _txFilterStatus) return false;
+      if (_txFilterNetwork != 'ALL' && (tx['network'] ?? '').toString() != _txFilterNetwork) return false;
+      return true;
+    }).toList();
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: <Widget>[
         Row(
           children: <Widget>[
-            const Expanded(
-              child: Text('Unified SDDE Transaction Monitor', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+            Expanded(
+              child: Text(
+                'Unified SDDE Transaction Monitor (${filtered.length} of ${_transactions.length})',
+                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+              ),
             ),
             if (_mode == 'SANDBOX')
               ElevatedButton.icon(
@@ -933,9 +1241,37 @@ class _AdminSddeScreenState extends State<AdminSddeScreen> with SingleTickerProv
           ],
         ),
         const SizedBox(height: 10),
-        if (_transactions.isEmpty)
-          const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No transactions recorded in this mode yet.'))),
-        for (final tx in _transactions)
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: <Widget>[
+            DropdownButton<String>(
+              value: _txFilterProvider,
+              items: const <String>['ALL', 'SERVICEPAY_DIRECT_INVENTORY', 'TELECOM_ABODE', 'VTUGATE']
+                  .map((p) => DropdownMenuItem(value: p, child: Text('Provider: $p')))
+                  .toList(),
+              onChanged: (v) => setState(() => _txFilterProvider = v ?? 'ALL'),
+            ),
+            DropdownButton<String>(
+              value: _txFilterStatus,
+              items: const <String>['ALL', 'SUCCESS', 'PENDING', 'AMBIGUOUS_TIMEOUT', 'FAILED', 'REFUNDED']
+                  .map((s) => DropdownMenuItem(value: s, child: Text('Status: $s')))
+                  .toList(),
+              onChanged: (v) => setState(() => _txFilterStatus = v ?? 'ALL'),
+            ),
+            DropdownButton<String>(
+              value: _txFilterNetwork,
+              items: const <String>['ALL', 'MTN', 'AIRTEL', 'GLO', '9MOBILE']
+                  .map((n) => DropdownMenuItem(value: n, child: Text('Network: $n')))
+                  .toList(),
+              onChanged: (v) => setState(() => _txFilterNetwork = v ?? 'ALL'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (filtered.isEmpty)
+          const Card(child: Padding(padding: EdgeInsets.all(20), child: Text('No transactions match the current filter.'))),
+        for (final tx in filtered)
           Card(
             child: ListTile(
               title: Text('${tx['reference']} — ${tx['network']} ${tx['planCode']} (${tx['status']})'),

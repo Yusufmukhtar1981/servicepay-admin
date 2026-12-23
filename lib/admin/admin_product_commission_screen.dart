@@ -30,6 +30,15 @@ class _AdminProductCommissionScreenState
 
   List<Map<String, dynamic>> commissions = [];
   bool commissionProcessingEnabled = false;
+  bool isSavingRoleControls = false;
+  bool isLoadingAuditReport = false;
+  Map<String, bool> roleControls = <String, bool>{
+    'AGGREGATOR': false,
+    'STATE_MANAGER': false,
+    'ZONAL_MANAGER': false,
+    'DELIVERY_RIDER': true,
+    'KEKE_RIDER': true,
+  };
 
   final List<Map<String, String>> products = const [
     {
@@ -74,6 +83,115 @@ class _AdminProductCommissionScreenState
   void initState() {
     super.initState();
     loadCommissions();
+    _loadRoleControls();
+  }
+
+  Future<void> _loadRoleControls() async {
+    try {
+      final String? token = await getAuthToken();
+      if (token == null || token.isEmpty) return;
+      final http.Response res = await http.get(
+        Uri.parse('$baseUrl/admin/commission-role-controls'),
+        headers: {'Accept': 'application/json', 'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 20));
+      if (res.statusCode < 200 || res.statusCode >= 300) return;
+      final dynamic decoded = jsonDecode(res.body);
+      final Map<String, dynamic> data =
+          decoded is Map && decoded['data'] is Map ? Map<String, dynamic>.from(decoded['data'] as Map) : <String, dynamic>{};
+      if (!mounted || data.isEmpty) return;
+      setState(() {
+        roleControls = <String, bool>{
+          'AGGREGATOR': data['AGGREGATOR'] == true,
+          'STATE_MANAGER': data['STATE_MANAGER'] == true,
+          'ZONAL_MANAGER': data['ZONAL_MANAGER'] == true,
+          'DELIVERY_RIDER': data['DELIVERY_RIDER'] != false,
+          'KEKE_RIDER': data['KEKE_RIDER'] != false,
+        };
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _toggleRoleControl(String roleKey, bool nextValue) async {
+    if (isSavingRoleControls) return;
+    setState(() => isSavingRoleControls = true);
+    try {
+      final String? token = await getAuthToken();
+      if (token == null || token.isEmpty) return;
+      final http.Response res = await http.patch(
+        Uri.parse('$baseUrl/admin/commission-role-controls'),
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode(<String, dynamic>{
+          roleKey: nextValue,
+          'reason': 'Updated $roleKey commission control from Head Office Commission Control Center',
+        }),
+      ).timeout(const Duration(seconds: 20));
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Unable to update role commission control.'), backgroundColor: Colors.red),
+          );
+        }
+        return;
+      }
+      if (mounted) {
+        setState(() => roleControls[roleKey] = nextValue);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$roleKey commission ${nextValue ? "ENABLED" : "DISABLED"}.'),
+            backgroundColor: primaryGreen,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => isSavingRoleControls = false);
+    }
+  }
+
+  Future<void> _openReconciliationAuditDialog() async {
+    if (isLoadingAuditReport) return;
+    setState(() => isLoadingAuditReport = true);
+    try {
+      final String? token = await getAuthToken();
+      if (token == null || token.isEmpty) return;
+      final http.Response res = await http.get(
+        Uri.parse('$baseUrl/admin/commission-reconciliation-report'),
+        headers: {'Accept': 'application/json', 'Authorization': 'Bearer $token'},
+      ).timeout(const Duration(seconds: 25));
+      if (!mounted) return;
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Unable to load reconciliation audit report.'), backgroundColor: Colors.red),
+        );
+        return;
+      }
+      final Map<String, dynamic> body = Map<String, dynamic>.from(jsonDecode(res.body) as Map);
+      final Map<String, dynamic> summary =
+          body['summary'] is Map ? Map<String, dynamic>.from(body['summary'] as Map) : <String, dynamic>{};
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Rider Commission Reconciliation Audit'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Read-only audit comparing completed paid orders against RiderWalletLedger (no balances modified):'),
+              const SizedBox(height: 12),
+              Text('Missed Delivery Orders: ${summary['missedDeliveryCount'] ?? 0}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text('Missed Keke Rides: ${summary['missedKekeRideCount'] ?? 0}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text('Total Affected Orders: ${summary['totalAffectedOrders'] ?? 0}', style: const TextStyle(fontWeight: FontWeight.w800)),
+            ],
+          ),
+          actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => isLoadingAuditReport = false);
+    }
   }
 
   Future<String?> getAuthToken() async {
@@ -1297,15 +1415,63 @@ class _AdminProductCommissionScreenState
                 ],
               ),
             ),
+            Card(
+              margin: const EdgeInsets.only(bottom: 14),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Independent Role Commission Controls',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Each commission category operates independently. Disabling one role never affects another.',
+                      style: TextStyle(fontSize: 12, color: Colors.black54),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final item in const <List<String>>[
+                      ['AGGREGATOR', 'Aggregator Commission'],
+                      ['STATE_MANAGER', 'State Manager Commission'],
+                      ['ZONAL_MANAGER', 'Zonal Manager Commission'],
+                      ['DELIVERY_RIDER', 'Delivery Rider Commission'],
+                      ['KEKE_RIDER', 'Keke Rider Commission'],
+                    ])
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(item[1], style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                        subtitle: Text(
+                          roleControls[item[0]] == true ? 'ENABLED' : 'DISABLED',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: roleControls[item[0]] == true ? primaryGreen : Colors.red.shade700,
+                          ),
+                        ),
+                        value: roleControls[item[0]] == true,
+                        onChanged: isSavingRoleControls ? null : (val) => _toggleRoleControl(item[0], val),
+                      ),
+                    const SizedBox(height: 6),
+                    OutlinedButton.icon(
+                      onPressed: isLoadingAuditReport ? null : _openReconciliationAuditDialog,
+                      icon: const Icon(Icons.fact_check_outlined, size: 17),
+                      label: Text(isLoadingAuditReport ? 'Checking Ledger...' : 'Run Rider Commission Audit Report'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
             if (!commissionProcessingEnabled)
               const Card(
                 key: Key('commission-processing-disabled'),
                 child: Padding(
                   padding: EdgeInsets.all(16),
                   child: Text(
-                    'Automatic commission processing is disabled. '
-                    'New earnings and payouts are paused. Historical records '
-                    'remain available; refund-linked reversals remain active.',
+                    'Management commission processing (Aggregator, State Manager, Zonal Manager) is paused. '
+                    'Delivery Rider and Keke Rider commissions operate independently above.',
                   ),
                 ),
               ),

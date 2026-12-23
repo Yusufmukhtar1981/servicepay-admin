@@ -64,6 +64,9 @@ void main() {
 
     expect(find.text('ServicePay Direct Data Engine (SDDE)'), findsOneWidget);
     expect(find.text('SANDBOX'), findsOneWidget);
+    expect(find.text('Command Center'), findsOneWidget);
+    await tester.tap(find.text('Overview'));
+    await tester.pumpAndSettle();
     expect(find.text('120.5 GB'), findsOneWidget);
     expect(find.text('Kill Switch'), findsOneWidget);
     expect(find.text('Inventory'), findsOneWidget);

@@ -97,6 +97,7 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
     Map<String, String> fields, {
     Map<String, String> initial = const <String, String>{},
     String? confirmation,
+    String? option,
     required Future<void> Function(Map<String, String> values) onSubmit,
     required String success,
   }) async {
@@ -105,6 +106,7 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
     };
     var confirmed = confirmation == null;
     var saving = false;
+    var optionOn = false;
     var problem = '';
     final saved = await showDialog<bool>(
       context: context,
@@ -120,6 +122,14 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
                 children: <Widget>[
                   for (final f in fields.entries)
                     TextField(controller: controllers[f.key], decoration: InputDecoration(labelText: f.value)),
+                  if (option != null)
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(option, style: const TextStyle(fontSize: 13)),
+                      value: optionOn,
+                      onChanged: (v) => setDlg(() => optionOn = v ?? false),
+                    ),
                   if (confirmation != null)
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
@@ -150,6 +160,7 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
                       try {
                         await onSubmit(<String, String>{
                           for (final c in controllers.entries) c.key: c.value.text.trim(),
+                          if (optionOn) 'option': 'true',
                         });
                         if (ctx.mounted) Navigator.pop(ctx, true);
                       } catch (e) {
@@ -215,13 +226,14 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
     final transfers = _maps(lab['transfers']);
     final stopped = lab['emergencyStop'] == true;
     final enabled = lab['networkEnabled'] is Map ? lab['networkEnabled'] as Map : const <String, dynamic>{};
-    final deviceId = devices.any((d) => d['_id'] == _deviceId) ? _deviceId : null;
+    final auto = _deviceId == 'AUTO';
+    final deviceId = auto || devices.any((d) => d['_id'] == _deviceId) ? _deviceId : null;
     final recipient = recipients.any((r) => r['phone'] == _recipient) ? _recipient : null;
     final device = devices.where((d) => d['_id'] == deviceId).firstOrNull;
     final stock = inventory.where((i) => i['deviceId'] == deviceId && i['network'] == _network).firstOrNull;
     final quantity = int.tryParse(_quantity.text.trim()) ?? 0;
     final cost = stock == null ? null : quantity / 1024 * (stock['costPerGb'] as num);
-    final ready = !stopped && !_creating && device != null && stock != null && recipient != null && quantity > 0 && _confirmReal;
+    final ready = !stopped && !_creating && (auto || (device != null && stock != null)) && recipient != null && quantity > 0 && _confirmReal;
 
     return <Widget>[
       _notice(
@@ -252,6 +264,35 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
                   '$n real tests ${v ? 'enabled' : 'disabled'}.'),
             ),
         ],
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Automatic controller assignment'),
+        subtitle: const Text('Queued requests go to the first eligible online controller. Sending stays manual.'),
+        value: lab['autoAssignEnabled'] != false,
+        activeColor: _green,
+        onChanged: (v) => _run(() => widget.api.updateRealLabControls(<String, dynamic>{'autoAssignEnabled': v}),
+            'Automatic assignment ${v ? 'on' : 'off'}.'),
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          icon: const Icon(Icons.timer_outlined),
+          label: Text('Timeouts: waiting ${lab['queueTimeoutMinutes'] ?? 30} min, operator ${lab['processingTimeoutMinutes'] ?? 30} min'),
+          onPressed: () => _form(
+            'Transaction timeouts',
+            <String, String>{
+              'queueTimeoutMinutes': 'Expire unaccepted requests after (5–240 min)',
+              'processingTimeoutMinutes': 'Reconcile accepted requests after (5–120 min)',
+            },
+            initial: <String, String>{
+              'queueTimeoutMinutes': '${lab['queueTimeoutMinutes'] ?? 30}',
+              'processingTimeoutMinutes': '${lab['processingTimeoutMinutes'] ?? 30}',
+            },
+            onSubmit: (v) => widget.api.updateRealLabControls(v),
+            success: 'Timeouts saved.',
+          ),
+        ),
       ),
       _title('Approved test phone numbers'),
       Wrap(
@@ -284,6 +325,7 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
         isExpanded: true,
         decoration: const InputDecoration(labelText: 'Android Controller'),
         items: <DropdownMenuItem<String>>[
+          const DropdownMenuItem<String>(value: 'AUTO', child: Text('Automatic — first eligible online controller')),
           for (final d in devices)
             DropdownMenuItem<String>(
               value: '${d['_id']}',
@@ -307,7 +349,9 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
       ),
       Padding(
         padding: const EdgeInsets.only(top: 8),
-        child: Text(stock == null
+        child: Text(auto
+            ? 'The server picks a controller with enough verified balance. The request waits if none is available.'
+            : stock == null
             ? 'Verified transferable balance: none recorded for this device and network.'
             : 'Verified transferable balance: ${stock['availableMb']} MB (checked ${stock['lastVerifiedAt']}${stock['balanceStale'] == true ? ' — STALE, verify again' : ''})'),
       ),
@@ -394,7 +438,12 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
+          if (status == 'CREATED') Text('Waiting: ${t['waitingReason'] ?? ''}'),
           Text('Estimated cost: ₦${t['estimatedCost']}'),
+          if (t['timing'] is Map)
+            Text('Queue ${_duration(t['timing']['queueMs'])} • Dispatch ${_duration(t['timing']['dispatchMs'])} • '
+                'Response ${_duration(t['timing']['controllerResponseMs'])} • Execution ${_duration(t['timing']['executionMs'])} • '
+                'Confirmation ${_duration(t['timing']['confirmationMs'])}'),
           Text('Operator time: ${_duration(t['operatorDurationMs'])} • Total time: ${_duration(t['totalDurationMs'])}'),
           Text('Operator report: ${'${t['operatorOutcome'] ?? ''}'.isEmpty ? 'none yet' : t['operatorOutcome']}'),
           SelectableText('Network response: ${'${t['networkResponse'] ?? ''}'.isEmpty ? '—' : t['networkResponse']}'),
@@ -485,7 +534,8 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
       ),
       for (final i in inventory)
         Card(
-          child: ListTile(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+          ListTile(
             title: Text('${i['network']} • ${name(i['deviceId'])} • SIM ${i['simPhoneMasked']}'),
             subtitle: Text(
               'Original: ${i['originalBundleMb']} MB • Verified balance: ${i['verifiedBalanceMb']} MB • Reserved: ${i['reservedMb']} MB • Transferable: ${i['availableMb']} MB\n'
@@ -503,6 +553,38 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
               ],
             ),
           ),
+          for (final m in _maps(i['movements']).where((m) => m['status'] == 'PENDING_INVESTIGATION'))
+            ListTile(
+              tileColor: Colors.red.shade50,
+              leading: Icon(Icons.report_problem_outlined, color: Colors.red.shade700),
+              title: Text('Unexplained ${m['deltaMb']} MB — pending investigation'),
+              subtitle: Text('Expected ${m['expectedMb']} MB, verified ${m['observedMb']} MB • ${m['at']}\n${m['note'] ?? ''}'),
+              trailing: TextButton(
+                onPressed: () => _form(
+                  'Explain difference',
+                  <String, String>{'note': 'What the investigation found'},
+                  onSubmit: (v) => widget.api.explainAdjustment('${i['_id']}', '${m['_id']}', v['note']!),
+                  success: 'Difference explained. The figures are kept in history.',
+                ),
+                child: const Text('Explain'),
+              ),
+            ),
+          ExpansionTile(
+            key: ValueKey<String>('history-${i['_id']}'),
+            title: const Text('Stock history'),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              for (final m in _maps(i['movements']).reversed.take(30))
+                Text(
+                  '${m['at']}  ${m['type']}  ${m['type'] == 'BALANCE_VERIFIED' ? '${m['observedMb']} MB' : '${m['deltaMb']} MB'}'
+                  '${'${m['status'] ?? ''}'.isEmpty ? '' : '  ${m['status']}'}'
+                  '${'${m['resolutionNote'] ?? ''}'.isEmpty ? '' : ' — ${m['resolutionNote']}'}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+            ],
+          ),
+          ]),
         ),
     ];
   }
@@ -531,7 +613,7 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
     }
     final expiry = '${existing?['expiresAt'] ?? ''}';
     final initial = <String, String>{
-      for (final key in const <String>['originalBundleMb', 'purchaseCost', 'minRemainingMb', 'minTransferMb', 'maxTransferMb', 'dailyMaxTransfers', 'dailyMaxMb'])
+      for (final key in const <String>['lowAlertMb', 'originalBundleMb', 'purchaseCost', 'minRemainingMb', 'minTransferMb', 'maxTransferMb', 'dailyMaxTransfers', 'dailyMaxMb'])
         if (existing?[key] != null) key: '${existing![key]}',
       if (expiry.length >= 10) 'expiresAt': expiry.substring(0, 10),
       if (existing == null) ...<String, String>{
@@ -540,6 +622,7 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
         'maxTransferMb': '1024',
         'dailyMaxTransfers': '5',
         'dailyMaxMb': '2048',
+        'lowAlertMb': '1024',
       },
     };
     await _form(
@@ -555,12 +638,15 @@ class _SddeRealLabTabState extends State<SddeRealLabTab> {
         'maxTransferMb': 'Network maximum per transfer (MB)',
         'dailyMaxTransfers': 'Daily transfer count limit',
         'dailyMaxMb': 'Daily data limit (MB)',
+        'lowAlertMb': 'Low stock alert below (MB)',
       },
+      option: existing == null ? null : 'This is a new or topped-up bundle (not a balance difference).',
       initial: initial,
       confirmation: 'This device and SIM are company owned, and I checked the balance just now.',
       onSubmit: (v) => widget.api.saveRealInventory(<String, dynamic>{
+        if (v['option'] == 'true') 'newBundle': true,
         // Accept "10,240" or "₦2,900" as typed.
-        for (final e in v.entries)
+        for (final e in v.entries.where((e) => e.key != 'option'))
           e.key: e.key == 'simPhone' || e.key == 'expiresAt' ? e.value : e.value.replaceAll(RegExp(r'[,₦\s]'), ''),
         // The bundle is usable until the end of the expiry day in Nigeria.
         'expiresAt': '${v['expiresAt']}T23:59:59+01:00',

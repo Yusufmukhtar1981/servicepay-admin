@@ -214,4 +214,25 @@ class AdminSddeApi {
     final res = await _client.get(_uri('/real-lab/transfers/$id/evidence'), headers: await _headers());
     return '${(_decode(res) as Map)['jpegBase64'] ?? ''}';
   }
+
+  Future<Map<String, dynamic>> getRealAnalytics(String from, String to) async {
+    final res = await _client.get(_uri('/real-lab/analytics', <String, String>{'from': from, 'to': to}), headers: await _headers());
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<Map<String, dynamic>> getShadowRouting(String network, int quantityMb) async {
+    final res = await _client.get(
+        _uri('/real-lab/shadow-routing', <String, String>{'network': network, 'quantityMb': '$quantityMb'}),
+        headers: await _headers());
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<void> saveShadowRules(Map<String, dynamic> rules) async {
+    _decode(await _client.put(_uri('/real-lab/shadow-routing'), headers: await _headers(), body: jsonEncode(rules)));
+  }
+
+  Future<void> explainAdjustment(String inventoryId, String movementId, String note) async {
+    _decode(await _client.post(_uri('/real-lab/inventory/$inventoryId/adjustments/$movementId/explain'),
+        headers: await _headers(), body: jsonEncode(<String, String>{'note': note})));
+  }
 }

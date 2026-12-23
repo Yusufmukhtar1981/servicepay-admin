@@ -255,6 +255,20 @@ class AdminDeliveryCenterApi {
     return Map<String, dynamic>.from(_decode(res) as Map);
   }
 
+  Future<Map<String, dynamic>> rejectProhibitedItemsOrder(
+    String orderId, {
+    required String reason,
+  }) async {
+    final http.Response res = await _client
+        .post(
+          _uri('/orders/$orderId/reject-prohibited'),
+          headers: await _headers(),
+          body: jsonEncode(<String, dynamic>{'reason': reason.trim()}),
+        )
+        .timeout(requestTimeout);
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
   Future<String> getDocumentHtml(
     String orderId, {
     required bool waybill,

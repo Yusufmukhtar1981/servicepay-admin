@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'admin_delivery_center_api.dart';
+import '../widgets/prohibited_items_compliance.dart';
 import 'admin_delivery_center_screen.dart';
 import 'admin_delivery_charts.dart';
 import 'admin_delivery_document_actions.dart';
@@ -1624,6 +1625,7 @@ class _AdminDeliveryManagerDashboardScreenState
     String payMethod = 'CASH';
     String payStatus = 'PAID';
     String scope = 'LOCAL';
+    bool prohibitedAccepted = false;
 
     return StatefulBuilder(
       builder: (ctx, setS) => _sectionCard(
@@ -1684,10 +1686,21 @@ class _AdminDeliveryManagerDashboardScreenState
                 ),
               ],
             ),
+            const SizedBox(height: 14),
+            ProhibitedItemsDeclarationCheckbox(
+              value: prohibitedAccepted,
+              isStaffOrder: true,
+              onChanged: (bool checked) =>
+                  setS(() => prohibitedAccepted = checked),
+            ),
             const SizedBox(height: 16),
             FilledButton.icon(
               style: FilledButton.styleFrom(backgroundColor: _brandGreen, padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14)),
               onPressed: () async {
+                if (!prohibitedAccepted) {
+                  _snack(ProhibitedItemsCompliance.requiredErrorMessage, error: true);
+                  return;
+                }
                 try {
                   final res = await _api.createOfflineOrder(<String, dynamic>{
                     'senderName': sn.text.trim(),
@@ -1703,6 +1716,12 @@ class _AdminDeliveryManagerDashboardScreenState
                     'deliveryScope': scope,
                     'paymentMethod': payMethod,
                     'paymentStatus': payStatus,
+                    'prohibitedItemsDeclarationAccepted': prohibitedAccepted,
+                    'prohibitedItemsDeclaration': <String, dynamic>{
+                      'accepted': prohibitedAccepted,
+                      'version': ProhibitedItemsCompliance.declarationVersion,
+                      'channel': 'DELIVERY_MANAGER_ADMIN_DASHBOARD',
+                    },
                     if (_selectedOfficeId != null) 'officeId': _selectedOfficeId,
                   });
                   _snack('Order created: ${res['trackingNumber'] ?? 'OK'}');

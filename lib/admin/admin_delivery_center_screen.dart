@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'admin_delivery_center_api.dart';
+import '../widgets/prohibited_items_compliance.dart';
 import 'admin_delivery_center_riders_widgets.dart';
 import 'admin_delivery_document_actions.dart';
 import 'admin_delivery_office_dialog.dart';
@@ -173,6 +174,7 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
     String? selectedBranchId =
         _branches.isNotEmpty ? _branches.first['_id']?.toString() : null;
     String? selectedRiderId;
+    bool prohibitedAccepted = false;
 
     final bool? created = await showDialog<bool>(
       context: context,
@@ -335,6 +337,13 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                       ),
                       const SizedBox(height: 8),
                       TextField(controller: instructions, decoration: const InputDecoration(labelText: 'Special Instructions')),
+                      const SizedBox(height: 12),
+                      ProhibitedItemsDeclarationCheckbox(
+                        value: prohibitedAccepted,
+                        isStaffOrder: true,
+                        onChanged: (bool checked) =>
+                            setDlg(() => prohibitedAccepted = checked),
+                      ),
                     ],
                   ),
                 ),
@@ -344,6 +353,10 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(backgroundColor: _brandGreen, foregroundColor: Colors.white),
                   onPressed: () async {
+                    if (!prohibitedAccepted) {
+                      _snack(ProhibitedItemsCompliance.requiredErrorMessage, error: true);
+                      return;
+                    }
                     try {
                       final Map<String, dynamic> res = await _api.createOfflineOrder(<String, dynamic>{
                         'orderSource': source,
@@ -369,6 +382,12 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                         'paymentMethod': paymentMethod,
                         'assignedRiderId': selectedRiderId,
                         'specialInstructions': instructions.text.trim(),
+                        'prohibitedItemsDeclarationAccepted': prohibitedAccepted,
+                        'prohibitedItemsDeclaration': <String, dynamic>{
+                          'accepted': prohibitedAccepted,
+                          'version': ProhibitedItemsCompliance.declarationVersion,
+                          'channel': 'HEAD_OFFICE_ADMIN_DASHBOARD',
+                        },
                       });
                       final Map<String, dynamic> order = Map<String, dynamic>.from(res['order'] as Map);
                       if (ctx.mounted) Navigator.pop(ctx, true);
@@ -540,6 +559,66 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
             ),
           ],
         ),
+      ),
+    );
+    if (ok == true) await _loadAll();
+  }
+
+  Future<void> _rejectProhibitedDialog(Map<String, dynamic> order) async {
+    final TextEditingController reasonCtrl = TextEditingController();
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text('Reject Prohibited Order — ${order['trackingNumber']}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'Reject this order for containing suspected illegal or prohibited items. A clear reason is required and will be logged in the compliance audit trail.',
+              style: TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Rejection Reason *',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFB91C1C),
+                foregroundColor: Colors.white),
+            onPressed: () async {
+              final String reason = reasonCtrl.text.trim();
+              if (reason.length < 5) {
+                _snack('Enter a clear rejection reason (at least 5 characters).',
+                    error: true);
+                return;
+              }
+              try {
+                await _api.rejectProhibitedItemsOrder(
+                  order['_id'].toString(),
+                  reason: reason,
+                );
+                if (ctx.mounted) Navigator.pop(ctx, true);
+                _snack(
+                    'Order ${order['trackingNumber']} rejected for prohibited items.');
+              } catch (e) {
+                _snack(e.toString(), error: true);
+              }
+            },
+            child: const Text('Reject Order'),
+          ),
+        ],
       ),
     );
     if (ok == true) await _loadAll();
@@ -1271,6 +1350,17 @@ class _AdminDeliveryCenterScreenState extends State<AdminDeliveryCenterScreen>
                                   icon: const Icon(Icons.sync_alt, size: 16),
                                   label: const Text('Update Status / POD'),
                                 ),
+                                if (!<String>['DELIVERED', 'CANCELLED']
+                                    .contains(o['status']?.toString().toUpperCase()))
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: const Color(0xFFB91C1C),
+                                      side: const BorderSide(color: Color(0xFFDC2626)),
+                                    ),
+                                    onPressed: () => _rejectProhibitedDialog(o),
+                                    icon: const Icon(Icons.block_rounded, size: 16),
+                                    label: const Text('Reject Prohibited'),
+                                  ),
                                 OutlinedButton.icon(
                                   onPressed: () async {
                                     await Clipboard.setData(ClipboardData(text: o['trackingUrl']?.toString() ?? ''));

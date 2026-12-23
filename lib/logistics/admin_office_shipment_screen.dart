@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../widgets/prohibited_items_compliance.dart';
 
 import '../admin/private_asset_download.dart';
 import '../admin/private_asset_print.dart';
@@ -153,6 +154,14 @@ class _AdminOfficeShipmentScreenState extends State<AdminOfficeShipmentScreen> {
       'deliveryMethod': _method,
       'pickupMethod': 'BRANCH_DROP_OFF',
       'prohibitedItemsAcknowledged': _acknowledged,
+      'prohibitedItemsDeclarationAccepted': _acknowledged,
+      'prohibitedItemsDeclaration': <String, dynamic>{
+        'accepted': _acknowledged,
+        'version': ProhibitedItemsCompliance.declarationVersion,
+        'channel': widget.scope == 'branch'
+            ? 'BRANCH_OFFICE_INTERSTATE'
+            : 'HEAD_OFFICE_INTERSTATE',
+      },
       'idempotencyKey': _idempotencyKey,
     };
   }
@@ -373,7 +382,12 @@ class _AdminOfficeShipmentScreenState extends State<AdminOfficeShipmentScreen> {
               DropdownButtonFormField<String>(value: _service, decoration: const InputDecoration(labelText: 'Service'), items: const <String>['STANDARD', 'EXPRESS'].map((String v) => DropdownMenuItem<String>(value: v, child: Text(v))).toList(), onChanged: (String? v) => setState(() { _service = v ?? _service; _quote = null; })),
               DropdownButtonFormField<String>(value: _method, decoration: const InputDecoration(labelText: 'Delivery method'), items: const <String>['DOOR_DELIVERY', 'BRANCH_COLLECTION'].map((String v) => DropdownMenuItem<String>(value: v, child: Text(v.replaceAll('_', ' ')))).toList(), onChanged: (String? v) => setState(() { _method = v ?? _method; _quote = null; })),
               SwitchListTile(title: const Text('Fragile parcel'), value: _fragile, onChanged: (bool value) => setState(() { _fragile = value; _quote = null; })),
-              CheckboxListTile(value: _acknowledged, onChanged: (bool? value) => setState(() => _acknowledged = value ?? false), title: const Text('I confirm this parcel contains no prohibited items.')),
+              const SizedBox(height: 8),
+              ProhibitedItemsDeclarationCheckbox(
+                value: _acknowledged,
+                isStaffOrder: true,
+                onChanged: (bool value) => setState(() => _acknowledged = value),
+              ),
               if (_quote != null) Card(child: ListTile(leading: const Icon(Icons.payments_outlined), title: const Text('Computed delivery charge'), subtitle: Text('₦${_quote!['total'] ?? _quote!['totalAmount'] ?? _quote!['amount'] ?? '—'} · Payment is not collected during office registration.'), key: const Key('office-shipment-quote'))),
               if (_error.isNotEmpty) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_error, style: TextStyle(color: Theme.of(context).colorScheme.error))),
               Wrap(spacing: 10, runSpacing: 8, children: <Widget>[

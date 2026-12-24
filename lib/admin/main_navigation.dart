@@ -25,6 +25,7 @@ import 'staff_management_screen.dart';
 import 'admin_control_center_screen.dart';
 import 'admin_feature_controls_screen.dart';
 import 'admin_management_performance_screen.dart';
+import 'admin_aggregator_onboarding_screen.dart';
 import 'admin_management_access.dart';
 
 import 'admin_airtime_to_cash_screen.dart';
@@ -398,6 +399,7 @@ class AdminMainNavigation extends StatefulWidget {
     }
     if (canViewHeadOfficePerformance(access)) {
       labels.add('Management Performance');
+      labels.add('Aggregator Onboarding');
     }
     if (canAccessExecutiveControlNavigation(
       role: access.role,
@@ -830,6 +832,12 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         icon: Icons.query_stats_outlined,
         activeIcon: Icons.query_stats_rounded,
         label: 'Management Performance',
+      );
+      addNavigationPage(
+        page: const AdminAggregatorOnboardingScreen(),
+        icon: Icons.person_add_alt_outlined,
+        activeIcon: Icons.person_add_alt_1_rounded,
+        label: 'Aggregator Onboarding',
       );
     }
 

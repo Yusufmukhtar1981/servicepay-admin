@@ -14,5 +14,9 @@ bool canManageHeadOfficeHierarchy(AdminAccess access) =>
 // customer directory just because these new destinations exist in its menu.
 bool shouldBuildHeadOfficeManagementPage(
         String label, int index, int selectedIndex) =>
-    !const {'Management Performance', 'Customer Assignments'}.contains(label) ||
+    !const {
+      'Management Performance',
+      'Customer Assignments',
+      'Aggregator Onboarding'
+    }.contains(label) ||
     index == selectedIndex;

@@ -63,6 +63,10 @@ class _FakeDeliveryCenterApi extends AdminDeliveryCenterApi {
     String paymentStatus = 'ALL',
     String search = '',
     String period = 'monthly',
+    String? startDate,
+    String? endDate,
+    int page = 1,
+    int limit = 20,
     String? officeId,
   }) async =>
       <String, dynamic>{
@@ -91,6 +95,10 @@ class _FakeDeliveryCenterApi extends AdminDeliveryCenterApi {
       };
 
   @override
+  Future<List<Map<String, dynamic>>> getSupportTickets() async =>
+      <Map<String, dynamic>>[];
+
+  @override
   Future<Uint8List> getDocumentPdfBytes(
     String orderId, {
     required bool waybill,
@@ -107,7 +115,11 @@ class _FakeDeliveryCenterApi extends AdminDeliveryCenterApi {
       '<html><body>SERVICEPAY RECEIPT ($format)</body></html>';
 
   @override
-  Future<List<Map<String, dynamic>>> getRiders() async => <Map<String, dynamic>>[];
+  Future<List<Map<String, dynamic>>> getRiders({
+    String period = 'monthly',
+    String? officeId,
+    String search = '',
+  }) async => <Map<String, dynamic>>[];
 
   @override
   Future<List<Map<String, dynamic>>> getBranches() async => <Map<String, dynamic>>[];

@@ -7,7 +7,14 @@ class _FakeLpnApi extends AdminLogisticsPartnersApi {
   _FakeLpnApi() : super(tokenLoader: () async => 'test-token');
 
   @override
-  Future<Map<String, dynamic>> getOverview() async => <String, dynamic>{
+  Future<Map<String, dynamic>> getOverview({
+    String? q,
+    String? status,
+    String? state,
+    String? lga,
+    String? from,
+    String? to,
+  }) async => <String, dynamic>{
         'settings': <String, dynamic>{
           'publicOnboardingEnabled': false,
           'interstateNetworkEnabled': false,
@@ -63,10 +70,10 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: AdminLogisticsPartnersScreen(api: _FakeLpnApi())));
     await tester.pumpAndSettle();
 
-    expect(find.text('ServicePay Logistics Partner Network'), findsOneWidget);
+    expect(find.text('ServicePay Logistics Partners Control Center'), findsOneWidget);
     expect(find.text('Create Partner'), findsOneWidget);
     expect(find.text('Performance Rankings'), findsOneWidget);
-    expect(find.text('Billing & Feature Flags'), findsOneWidget);
+    expect(find.text('Settings & Billing'), findsOneWidget);
     expect(find.textContaining('Alpha Swift Couriers'), findsOneWidget);
   });
 }

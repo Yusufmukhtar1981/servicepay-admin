@@ -1,3 +1,4 @@
+import '../printing/record_print.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -222,6 +223,7 @@ class _AdminOfficeShipmentScreenState extends State<AdminOfficeShipmentScreen> {
       setState(() { _created = shipment; _quote = null; });
       widget.onCreated?.call();
       await _showReceipt(shipment);
+      if (mounted) await autoPrintRecord(context, scope: 'interstate', id: _id(shipment), tracking: '${shipment['trackingNumber']}');
     } catch (error) {
       if (mounted) setState(() => _error = '$error');
     } finally {
@@ -245,6 +247,7 @@ class _AdminOfficeShipmentScreenState extends State<AdminOfficeShipmentScreen> {
         ]),
         actions: <Widget>[
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Close')),
+          RecordPrintButton(scope: 'interstate', id: _id(shipment), tracking: tracking),
           OutlinedButton.icon(
             onPressed: () => _openReceipt(dialogContext, shipment),
             icon: const Icon(Icons.print_outlined),

@@ -204,7 +204,10 @@ void main() {
     await enter('Parcel description', 'Printed documents');
     await enter('Quantity', '1');
     await enter('Weight (kg)', '0.8');
-    await tester.tap(find.text('I confirm this parcel contains no prohibited items.'));
+    final declaration =
+        find.byKey(const Key('prohibited-items-declaration-checkbox'));
+    await tester.ensureVisible(declaration);
+    await tester.tap(declaration);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Calculate charge'));
     await tester.pumpAndSettle();

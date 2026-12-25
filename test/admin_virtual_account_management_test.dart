@@ -121,7 +121,7 @@ void main() {
 
   Future<List<List<Object>>> pump(WidgetTester tester, _Backend backend,
       {Duration timeout = const Duration(seconds: 30)}) async {
-    tester.view.physicalSize = const Size(390, 2400);
+    tester.view.physicalSize = const Size(390, 9000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final downloads = <List<Object>>[];

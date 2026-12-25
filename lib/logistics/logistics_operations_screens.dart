@@ -1,3 +1,4 @@
+import '../printing/record_print.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -102,6 +103,7 @@ class _LogisticsTabs extends StatelessWidget {
         child: Scaffold(
           appBar: AppBar(
               title: Text(title),
+              actions: const <Widget>[PrinterSettingsAction()],
               bottom: TabBar(
                   isScrollable: true,
                   tabs: tabs
@@ -370,6 +372,10 @@ class _RecordCard extends StatelessWidget {
                       '${logisticsText(row['originState'] ?? row['origin'])}  →  ${logisticsText(row['destinationState'] ?? row['destination'])}'),
                   const SizedBox(height: 8),
                   Chip(label: Text(status.replaceAll('_', ' '))),
+                  if (_id.isNotEmpty && row['trackingNumber'] != null && row['sender'] != null)
+                    Align(
+                        alignment: Alignment.centerRight,
+                        child: RecordPrintButton(scope: 'interstate', id: _id, tracking: reference)),
                   if (logisticsText(row['orderType'], '').toUpperCase() ==
                       'INTERSTATE')
                     Align(
@@ -1059,10 +1065,18 @@ class _RiderShipmentCard extends StatelessWidget {
           '${logisticsText(shipment['receiverName'] ?? receiver['name'])}\n'
           '${logisticsText(shipment['deliveryAddress'] ?? receiver['address'])}',
         ),
-        trailing: FilledButton(
-          onPressed: id.isEmpty ? null : () => _complete(context, id),
-          child: const Text('OTP delivery'),
-        ),
+        trailing: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: <Widget>[
+          if (id.isNotEmpty)
+            IconButton(
+              tooltip: 'Print receipt, waybill or label',
+              icon: const Icon(Icons.print_outlined),
+              onPressed: () => showRecordPrint(context, scope: 'interstate', id: id, tracking: logisticsText(shipment['trackingNumber'])),
+            ),
+          FilledButton(
+            onPressed: id.isEmpty ? null : () => _complete(context, id),
+            child: const Text('OTP delivery'),
+          ),
+        ]),
         onTap: id.isEmpty ? null : () => _openDetails(context, id),
       ),
     );

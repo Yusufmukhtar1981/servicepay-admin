@@ -545,7 +545,10 @@ class _AdminDualVirtualAccountPanelState
                       _loadCustomers(page: 1);
                     },
                   ),
-                  DropdownButton<String>(
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 280),
+                    child: DropdownButton<String>(
+                    isExpanded: true,
                     value: _statusFilter,
                     items: const [
                       DropdownMenuItem(value: 'ALL', child: Text('All statuses')),
@@ -563,6 +566,7 @@ class _AdminDualVirtualAccountPanelState
                       setState(() => _statusFilter = v ?? 'ALL');
                       _loadCustomers(page: 1);
                     },
+                    ),
                   ),
                 ],
               ),
@@ -581,8 +585,11 @@ class _AdminDualVirtualAccountPanelState
               else
                 for (final c in _customers) _customerRow(c),
               const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   Text('Page $_page of $_pages',
                       style: const TextStyle(fontSize: 12.5, color: _muted)),
@@ -793,7 +800,7 @@ class _AdminDualVirtualAccountPanelState
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _ink)),
+            Flexible(child: Text(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: _ink))),
             const SizedBox(width: 6),
             Switch(
               value: value,

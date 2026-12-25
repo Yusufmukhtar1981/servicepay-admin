@@ -323,7 +323,7 @@ void main() {
       expect(find.text('Amaka Obi'), findsOneWidget);
       expect(find.text('Daily targets: Not configured'), findsOneWidget);
       expect(find.text('UNVERIFIED'), findsOneWidget);
-      expect(find.textContaining('Verified known subtotal'), findsOneWidget);
+      expect(find.textContaining('Verified subtotal'), findsOneWidget);
       expect(find.text('Back to Admin'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });

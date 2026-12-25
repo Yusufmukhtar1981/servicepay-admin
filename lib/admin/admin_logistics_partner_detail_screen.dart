@@ -1,3 +1,4 @@
+import '../printing/record_print.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -700,7 +701,7 @@ class _AdminLogisticsPartnerDetailScreenState extends State<AdminLogisticsPartne
     }
   }
 
-  void _showSimpleListModal(String title, List<Map<String, dynamic>> items, String Function(Map<String, dynamic>) line1, String Function(Map<String, dynamic>) line2) {
+  void _showSimpleListModal(String title, List<Map<String, dynamic>> items, String Function(Map<String, dynamic>) line1, String Function(Map<String, dynamic>) line2, {String? printScope}) {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -717,6 +718,13 @@ class _AdminLogisticsPartnerDetailScreenState extends State<AdminLogisticsPartne
                     dense: true,
                     title: Text(line1(items[i]), style: const TextStyle(fontWeight: FontWeight.w600)),
                     subtitle: Text(line2(items[i])),
+                    trailing: printScope == null
+                        ? null
+                        : IconButton(
+                            tooltip: 'Print receipt, waybill or label',
+                            icon: const Icon(Icons.print_outlined),
+                            onPressed: () => showRecordPrint(context, scope: printScope, id: '${items[i]['_id'] ?? ''}', tracking: '${items[i]['trackingNumber'] ?? ''}'),
+                          ),
                   ),
                 ),
         ),
@@ -934,7 +942,7 @@ class _AdminLogisticsPartnerDetailScreenState extends State<AdminLogisticsPartne
                             label: const Text('View Transactions'),
                           ),
                           OutlinedButton.icon(
-                            onPressed: () => _showSimpleListModal('Delivery Orders', orders, (o) => '${o['trackingNumber']} — ${o['status']}', (o) => '${o['pickupState']} → ${o['destinationState']} • Total: ${_naira(o['totalAmount'])} • ${_date(o['createdAt'])}'),
+                            onPressed: () => _showSimpleListModal('Delivery Orders', orders, (o) => '${o['trackingNumber']} — ${o['status']}', (o) => '${o['pickupState']} → ${o['destinationState']} • Total: ${_naira(o['totalAmount'])} • ${_date(o['createdAt'])}', printScope: 'partner-admin'),
                             icon: const Icon(Icons.local_shipping, size: 16),
                             label: const Text('View Delivery Orders'),
                           ),

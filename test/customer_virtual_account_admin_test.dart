@@ -307,8 +307,8 @@ void main() {
       ),
     );
     await pumpAccount(tester, api, width: 390);
-    await tester.drag(find.byKey(const Key('virtual-account-scroll')),
-        const Offset(0, -1500));
+    // Tall viewport so every lazy section of the account page is built.
+    tester.view.physicalSize = const Size(390, 5000);
     await tester.pumpAndSettle();
     expect(find.text('Ada Okafor'), findsWidgets);
     expect(find.text('Unity Bank'), findsOneWidget);

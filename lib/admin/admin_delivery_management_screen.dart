@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../printing/print_client.dart';
+import '../printing/print_sheet.dart';
+import '../printing/printer_settings_screen.dart';
 
 import 'admin_delivery_api.dart';
 
@@ -150,6 +155,14 @@ class _AdminDeliveryManagementScreenState
     );
   }
 
+  PrintClient get _printClient => PrintClient(
+        scope: 'delivery',
+        tokenLoader: () async {
+          final SharedPreferences prefs = await SharedPreferences.getInstance();
+          return prefs.getString('auth_token') ?? prefs.getString('token');
+        },
+      );
+
   Widget _deliveryCard(Map<String, dynamic> delivery) {
     final Map<String, dynamic> customer = _map(delivery['customerId']);
     final Map<String, dynamic> rider = _map(delivery['assignedRiderId']);
@@ -186,6 +199,17 @@ class _AdminDeliveryManagementScreenState
                   label: Text(status.replaceAll('_', ' ')),
                   visualDensity: VisualDensity.compact,
                 ),
+                if (deliveryId.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Print receipt, waybill or label',
+                    icon: const Icon(Icons.print_outlined),
+                    onPressed: () => showPrintSheet(
+                      context,
+                      client: _printClient,
+                      deliveryId: deliveryId,
+                      tracking: _text(delivery['trackingNumber'], fallback: deliveryId),
+                    ),
+                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -253,6 +277,11 @@ class _AdminDeliveryManagementScreenState
         backgroundColor: const Color(0xFF0F766E),
         foregroundColor: Colors.white,
         actions: <Widget>[
+          IconButton(
+            tooltip: 'Printer Settings',
+            icon: const Icon(Icons.print),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PrinterSettingsScreen(client: _printClient))),
+          ),
           IconButton(
             tooltip: 'Refresh deliveries',
             onPressed: _loading ? null : _loadDeliveries,

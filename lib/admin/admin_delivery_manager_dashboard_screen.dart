@@ -1,3 +1,5 @@
+import 'admin_open_orders_screen.dart';
+import 'admin_rider_management_screen.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -649,6 +651,17 @@ class _AdminDeliveryManagerDashboardScreenState
             IconButton(
               icon: const Icon(Icons.menu_rounded, color: _brandDark),
               onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+            ),
+          if (!widget.isHeadOffice)
+            IconButton(
+              tooltip: 'Available Orders',
+              icon: const Icon(Icons.storefront_outlined),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => OpenOrdersScreen(
+                  api: RiderNetworkApi(tokenLoader: RiderManagementApi().token),
+                  manager: true,
+                ),
+              )),
             ),
           Expanded(
             child: Column(

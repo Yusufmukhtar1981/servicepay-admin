@@ -1,3 +1,4 @@
+import 'admin_rider_management_screen.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -1215,6 +1216,12 @@ class _AdminMainNavigationState extends State<AdminMainNavigation> {
         icon: Icons.delivery_dining_outlined,
         activeIcon: Icons.delivery_dining_rounded,
         label: 'Riders',
+      );
+      addNavigationPage(
+        page: const AdminRiderManagementScreen(),
+        icon: Icons.manage_accounts_outlined,
+        activeIcon: Icons.manage_accounts_rounded,
+        label: 'Rider Management',
       );
     }
 

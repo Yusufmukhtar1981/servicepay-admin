@@ -49,10 +49,18 @@ class _AdminRidersScreenState
   void initState() {
     super.initState();
     loadRiders();
+    // Keeps rider availability current while this page is on screen.
+    _liveTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      final AppLifecycleState? state = WidgetsBinding.instance.lifecycleState;
+      if (!mounted || isLoading || isRefreshing || ModalRoute.of(context)?.isCurrent != true) return;
+      if (state != null && state != AppLifecycleState.resumed) return;
+      loadRiders(refresh: true);
+    });
   }
 
   @override
   void dispose() {
+    _liveTimer?.cancel();
     searchController.dispose();
     super.dispose();
   }
@@ -178,6 +186,8 @@ class _AdminRidersScreenState
 
     return mapFromDynamic(decoded);
   }
+
+  Timer? _liveTimer;
 
   Future<void> loadRiders({
     bool refresh = false,
